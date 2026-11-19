@@ -1,0 +1,21 @@
+[package]
+name = "qv-engine"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "The streaming listener: audio in, the reader's place out (model, filterbank and tracker)."
+
+[dependencies]
+burn.workspace = true
+qv-model.workspace = true
+qv-track.workspace = true
+qv-text.workspace = true
+serde_json.workspace = true
+rustfft = "6.4.1"
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"] }
+
+[dev-dependencies]
+qv-audio.workspace = true
+qv-motion.workspace = true

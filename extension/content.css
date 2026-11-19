@@ -1,0 +1,89 @@
+::highlight(qv-error) { background-color: rgba(220, 38, 38, 0.45); text-decoration: underline wavy rgb(220, 38, 38); }
+.qv-pop {
+  position: fixed; z-index: 2147483647; background: Canvas; color: CanvasText; font: 13px/1.4 system-ui, sans-serif;
+  border: 1px solid color-mix(in srgb, CanvasText 20%, transparent); border-radius: 10px; padding: 10px 12px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); max-width: 280px; direction: ltr;
+}
+.qv-pop p { margin: 0 0 8px; }
+.qv-pop button { font: inherit; margin: 0 6px 0 0; padding: 3px 9px; border-radius: 6px; cursor: pointer;
+  border: 1px solid color-mix(in srgb, CanvasText 25%, transparent); background: transparent; color: inherit; }
+.qv-pop button:disabled { opacity: 0.4; cursor: default; }
+.qv-pop .qv-state { opacity: 0.7; font-size: 12px; margin-top: 6px; }
+.qv-tariq { position: fixed; right: 12px; bottom: 12px; z-index: 2147483646; font: 12px/1.3 system-ui, sans-serif;
+  background: Canvas; color: CanvasText; border: 1px solid color-mix(in srgb, CanvasText 20%, transparent);
+  border-radius: 8px; padding: 6px 10px; opacity: 0.9; direction: ltr; }
+.qv-alts { position: fixed; left: 12px; bottom: 12px; z-index: 2147483646; font: 12px/1.3 system-ui, sans-serif;
+  background: Canvas; color: CanvasText; border: 1px solid color-mix(in srgb, CanvasText 20%, transparent);
+  border-radius: 8px; padding: 6px 10px; direction: ltr; }
+.qv-alts button { font: inherit; margin-left: 4px; border: 0; background: none; color: LinkText; cursor: pointer; padding: 0 2px; }
+/* Reading pointer (quran-dx style) and its accuracy range; sizes and colours come from the settings
+   as variables on each .qv-pin (two pins cross-fade on jumps and new lines). */
+.qv-pin { position: fixed; left: 0; top: 0; z-index: 2147483645; pointer-events: none; transition: opacity 260ms ease-out; }
+.qv-pin.qv-off { opacity: 0; }
+.qv-pin[data-state="Tentative"] { filter: grayscale(0.85); }
+.qv-pin[data-state="Paused"] .qv-dots { opacity: calc(var(--qv-opacity, 0.9) * 0.7); }
+.qv-range { position: absolute; left: 0; top: 0; box-sizing: border-box; will-change: transform, width, height;
+  background: var(--qv-range-fill, rgba(255, 140, 0, 0.18));
+  border: var(--qv-range-border, 1px) solid var(--qv-range-line, rgba(255, 140, 0, 0.7)); }
+.qv-pin[data-state="Drifting"] .qv-range { border-style: dashed; }
+.qv-dots { opacity: var(--qv-opacity, 0.9); }
+.qv-dots i, .qv-pin b { position: absolute; left: 0; top: 0; width: var(--qv-d, 16px); height: var(--qv-d, 16px);
+  margin: calc(var(--qv-d, 16px) / -2); border-radius: 50%; box-sizing: border-box; will-change: transform; }
+.qv-dots i { background: var(--qv-color, #ff8c00); filter: blur(calc(var(--qv-d, 16px) * var(--qv-blur, 0))); }
+.qv-pin.qv-ring .qv-dots i { background: none; border: var(--qv-ring, 10px) solid var(--qv-color, #ff8c00); }
+/* A hairline keeps a light pointer visible on a light page. */
+.qv-pin:not(.qv-ring) .qv-dots i:first-child { box-shadow: 0 0 0 1px rgb(0 0 0 / 0.18); }
+/* Glow: a lens that intensifies the colours of the text under the pointer (the text stays sharp). */
+.qv-pin b { --lens: calc(var(--qv-d, 16px) * (1 + 2 * var(--qv-blur, 0)));
+  width: var(--lens); height: var(--lens); margin: calc(var(--lens) / -2);
+  -webkit-backdrop-filter: saturate(calc(1 + var(--qv-glow, 0) * 0.4)) brightness(calc(1 + var(--qv-glow, 0) * 0.04));
+  backdrop-filter: saturate(calc(1 + var(--qv-glow, 0) * 0.4)) brightness(calc(1 + var(--qv-glow, 0) * 0.04));
+  -webkit-mask-image: radial-gradient(closest-side, #000 calc(100% - var(--qv-blur, 0) * 300%), transparent);
+  mask-image: radial-gradient(closest-side, #000 calc(100% - var(--qv-blur, 0) * 300%), transparent); }
+.qv-debug { position: fixed; right: 12px; bottom: 48px; z-index: 2147483646; white-space: pre; direction: ltr;
+  font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; background: Canvas; color: CanvasText;
+  border: 1px solid color-mix(in srgb, CanvasText 20%, transparent); border-radius: 8px; padding: 6px 9px;
+  opacity: 0.92; pointer-events: none; }
+.qv-debug[data-state="Locked"] { border-color: rgba(255, 140, 0, 0.7); }
+.qv-debug[data-state="Searching"] { opacity: 0.7; }
+
+/* Listen button and engine choice. */
+.qv-bar { position: fixed; right: 12px; bottom: 12px; z-index: 2147483646; display: flex; gap: 6px; align-items: center;
+  font: 12px/1 system-ui, sans-serif; direction: ltr; }
+.qv-bar button, .qv-bar select { font: inherit; color: CanvasText; background: Canvas; height: 28px; border-radius: 14px;
+  border: 1px solid color-mix(in srgb, CanvasText 25%, transparent); padding: 0 12px; cursor: pointer; }
+.qv-bar select { padding: 0 8px; }
+.qv-bar .qv-gear { padding: 0 9px; font-size: 14px; }
+.qv-listen::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px;
+  background: color-mix(in srgb, CanvasText 35%, transparent); vertical-align: 0; }
+.qv-listen[data-status="listening"] { border-color: rgba(255, 140, 0, 0.8); }
+.qv-listen[data-status="listening"]::before { background: rgb(255, 140, 0); animation: qv-pulse 1.4s ease-in-out infinite; }
+.qv-listen[data-status="loading"]::before { background: rgba(255, 140, 0, 0.5); }
+.qv-listen[data-status="error"] { border-color: rgba(220, 50, 50, 0.8); }
+.qv-listen[data-status="error"]::before { background: rgb(220, 50, 50); }
+@keyframes qv-pulse { 50% { opacity: 0.35; } }
+.qv-note { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 2147483646; max-width: min(90vw, 560px);
+  font: 14px/1.4 system-ui, sans-serif; direction: ltr; color: CanvasText; background: Canvas; padding: 8px 14px; border-radius: 10px;
+  border: 1px solid color-mix(in srgb, CanvasText 25%, transparent); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.15); }
+
+/* Settings panel: floats over the page's right side, so the page itself is the preview. */
+.qv-panel { position: fixed; top: 64px; right: 12px; bottom: 56px; width: 300px; z-index: 2147483647; overflow-y: auto;
+  font: 13px/1.35 system-ui, sans-serif; direction: ltr; color: CanvasText; background: Canvas; border-radius: 12px;
+  border: 1px solid color-mix(in srgb, CanvasText 18%, transparent); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+  padding: 10px 14px 14px; scrollbar-width: thin; }
+.qv-panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.qv-panel-head strong { font-size: 14px; }
+.qv-panel button { font: inherit; color: inherit; background: transparent; cursor: pointer; border-radius: 6px;
+  border: 1px solid color-mix(in srgb, CanvasText 22%, transparent); padding: 3px 10px; }
+.qv-panel .qv-panel-close { border: 0; font-size: 15px; padding: 2px 6px; }
+.qv-panel fieldset { border: 0; border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent); margin: 8px 0 0; padding: 8px 0 0; }
+.qv-panel legend { font-weight: 600; padding: 0 6px 0 0; }
+.qv-row { display: grid; grid-template-columns: 1fr 110px 62px; align-items: center; gap: 6px; margin: 5px 0; }
+.qv-row:has(input[type="checkbox"]) { grid-template-columns: 1fr auto; }
+.qv-row:has(input[type="color"]), .qv-row:has(select) { grid-template-columns: 1fr 110px; }
+.qv-row input[type="range"] { width: 110px; accent-color: #ff8c00; }
+.qv-row input[type="color"] { width: 110px; height: 24px; padding: 0; border: 0; background: none; }
+.qv-row select { font: inherit; color: inherit; background: Canvas; border-radius: 6px; padding: 2px 4px;
+  border: 1px solid color-mix(in srgb, CanvasText 22%, transparent); }
+.qv-row output { font-variant-numeric: tabular-nums; opacity: 0.75; font-size: 12px; text-align: right; }
+.qv-panel-foot { margin-top: 12px; text-align: right; }

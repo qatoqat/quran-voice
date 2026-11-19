@@ -1,0 +1,7 @@
+[package]
+name = "qv-track"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+qv-text.workspace = true
