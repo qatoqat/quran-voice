@@ -1,6 +1,6 @@
 # quran-voice
 
-An all-Rust Quran recitation listener that works as a voice pointer on quran.com. It follows the reader word by word, down to the letter, drifts at the reader's pace through noisy stretches, and relocates when the reader goes back to repeat or correct. Training and inference both use [Burn](https://burn.dev); there is no Python in the model path.
+An all-Rust Quran recitation listener that works as a voice pointer in [quran-eg](https://github.com/qatoqat/quran-eg), a native reader of the Madani mushaf (the main front end), and on quran.com through a browser extension (paused since 20 Nov). It follows the reader word by word, down to the letter, drifts at the reader's pace through noisy stretches, and relocates when the reader goes back to repeat or correct. Training uses [Burn](https://burn.dev); at run time Burn only loads the weights, and the streaming model runs on hand-written kernels (`qv_model::FastStream`, Burn's sums in Burn's order). There is no Python in the model path.
 
 Riwayah: Hafs 'an 'Asim, by both the Shatibiyyah and the Tayyibah turuq. Mushaf: Madani (King Fahd). The design and its reasoning are in [docs/DESIGN.md](docs/DESIGN.md).
 
@@ -10,9 +10,9 @@ Riwayah: Hafs 'an 'Asim, by both the Shatibiyyah and the Tayyibah turuq. Mushaf:
 |---|---|
 | `qv-text` | 35-unit inventory, rule-based phonemizer from tajweed-marked Uthmani text (connected / pause / wasl-start forms, unit→letter map), reference, verse matcher |
 | `qv-audio` | decode (symphonia), resampler, Kaldi-style 80-bin fbank, f16 feature shards |
-| `qv-model` | streaming Conformer-CTC with a temporal U-Net (40 ms / 80 ms), chunked attention, ~10.6 M params |
+| `qv-model` | streaming Conformer-CTC with a temporal U-Net (40 ms / 80 ms), chunked attention, ~10.6 M params; `FastStream`, the hand-written streaming pass every runtime path runs (`QV_BLOCK=1`: Burn's block path, for comparing with older results) |
 | `qv-track` | HMM forward-filter pointer over the whole Quran (drift, traceback, relocation, letter position), Viterbi aligner, checker (wrong vowels, madd counts) |
-| `qv` | CLI: `ref`, `prep`, `train`, `follow`, `listen`, `eval-pointer`, `bench`, `bench-amateur`, `bench-slides` |
+| `qv` | CLI: `ref`, `prep`, `train`, `follow`, `listen`, `eval-pointer`, `bench`, `bench-amateur`, `bench-slides`, `bench-drift`, `bench-hold`, `replay-log` |
 | `qv-web` | the listener compiled to WASM (model, fbank, tracker), run by the extension's offscreen document |
 | `qv-ext` | the quran.com content script in Rust/WASM: pointer and accuracy range, Listen bar and microphone, settings panel, checker marks |
 | `extension/` | MV3 extension shell: manifest, styles and three loaders (22 lines of JS in all); the service worker, the engine host and the page script are Rust |
@@ -34,7 +34,13 @@ data/tlog/fetch.sh data/clean-00004.parquet data/clean-00068.parquet
 ./target/release/qv follow some.wav --greedy
 ./target/release/qv eval-pointer data/eval/abdal/036.wav data/eval/abdal/036.json
 ./target/release/qv bench --run runs/v5                      # scripted, professional reciters
-./target/release/qv bench-amateur --run runs/v5 --visible    # held-out phone recordings
+./target/release/qv bench-amateur --run runs/v5 --visible    # held-out phone recordings (00068, dev)
+#    ranking models: the test shards, three speakers per ayah run (tune on --set dev, never on test),
+#    then B-A with 95% intervals over the readings both were scored on, the same audio (DESIGN §31)
+./target/release/qv bench-amateur --run runs/v5 --visible --set test --draws 3 --tsv v5.tsv
+python3 -I scripts/bench-compare.py v5.tsv other.tsv
+#    the pointer through held sounds, word ends and stops, against an aligned truth (DESIGN §34)
+./target/release/qv bench-hold --run runs/v5 --classes hold-classes.tsv
 # 5. live, in the browser: build the engines, then load extension/ unpacked
 scripts/build-extension.sh                 # RUN=runs/v5 by default; JOBS=2 if memory is tight
 # 5b. adapt to your voice from your own recordings (no labels needed): the tracker finds the ayahs you
@@ -50,7 +56,7 @@ bun scripts/tilawa-timeline.mjs ~/.local/share/quran-eg/recordings/*.wav
 
 On quran.com the extension adds a **Listen** button (bottom right, Alt+Shift+L) with an engine choice:
 
-- **Quran Voice**: this model and tracker in WASM, in the extension's offscreen document; the page captures the mic at 16 kHz. Pointer output matches the native listener (199 of 200 messages identical on a bench recording; the other is a search-phase guess); about 0.23× real time on one thread.
+- **Quran Voice**: this model and tracker in WASM, in the extension's offscreen document; the page captures the mic at 16 kHz. Pointer output matches the native listener (199 of 200 messages identical on a bench recording; the other is a search-phase guess); about 0.04× real time on one thread (V8).
 - **Tilawa**: [`@tilawa/core`](https://github.com/yazinsai/tilawa)'s browser build (onnxruntime-web, `full` tier), loaded from the extension, nothing downloaded at run time. Pointer only (word level, no letter).
 - **Local listener**: the native `qv listen` over its WebSocket, with the checker findings.
 
@@ -60,9 +66,11 @@ its tooltip), never swallowed. The pointer follows quran-dx's reading pointer (d
 tenths of a line; opacity; trail and trail distance; blur; glow; shrink with speed) and sits in an
 **accuracy range**, a rounded rectangle over the words the tracker could be on (height, width per unsure
 word, opacity, roundness, outline, colour). **Motion** settings: easing curve (smooth, spring, linear,
-ease out, ease in-out), glide time, fade-back distance, far-jump distance, how far it may run ahead, and
-how long it waits for the reader before easing back. All of it is in the ⚙ panel (Alt+Shift+P), saved in
-extension storage. Shortcuts: Alt+Shift+L listen/pause, Alt+Shift+S save audio, Alt+Shift+D readout.
+ease out, ease in-out), glide time, fade-back distance, far-jump distance, how far it may run ahead,
+how long it waits for the reader before easing back, and (experimental, on) fading out at an ayah's end
+while the reader pauses there, to fade in wherever they go on. The isti'adha and, away from al-Fatiha, the
+basmala are heard but not pointed at; closing with ṣadaqa-llāhu-l-ʿaẓīm stops listening (an option). All
+of it is in the ⚙ panel (Alt+Shift+P), saved in extension storage. Shortcuts: Alt+Shift+L listen/pause, Alt+Shift+S save audio, Alt+Shift+D readout.
 
 Pause releases the mic and keeps the tracker's position; Resume continues from there. The checker (error highlights, replay) runs only with the native listener so far. **Save audio** (Alt+Shift+S) downloads the last two minutes the engine heard as a 16 kHz WAV; `qv listen --file` replays it through the same tracker, which is how a session that went wrong gets diagnosed.
 
@@ -212,13 +220,83 @@ changes; word-level accuracy is unchanged. On the amateur readings it adds 2.4 p
 
 Training runs on the CPU. The Radeon 610M iGPU also drives the desktop, and long Vulkan compute kernels trip the amdgpu ring timeout and force a GPU reset. On a CUDA machine (for example Kaggle), build with Burn's `cuda` feature.
 
-**Colab** (run C: v5 fine-tuned on professional + Tarteel phone audio with room augmentation, the strict
-filter and tempo 0.7–1.4 for slow and fast readers): `scripts/colab/bundle.sh` makes
+**Colab** (run C: v5 fine-tuned on professional + Tarteel phone audio with room augmentation, noise down
+to 0 dB SNR, some mumbling, a v5-loss filter of 4.5 per unit and tempo 0.7–1.4 for slow and fast
+readers): `scripts/colab/bundle.sh` makes
 `data/colab/upload` (the source, v5's weights, the run script; no QF-derived data: the run builds its
 reference from the public quran.com API). Upload that folder to Google Drive as
 `MyDrive/quran-voice/upload`, open a notebook with a T4 runtime, mount Drive, then
 `!bash /content/drive/MyDrive/quran-voice/upload/run-c.sh` starts it in the background (logs and
 checkpoints in `MyDrive/quran-voice/runs/c2`; running it again resumes) and `... run-c.sh status` reports.
-Colab's free tier does not allow SSH or proxy tunnels into the runtime, so it is driven from notebook cells.
+A Colab machine starts empty, so the run keeps the CUDA build of `qv` (one per source upload), the
+reference and v5's scores of the phone clips in `MyDrive/quran-voice/cache`; a later session only fetches
+and prepares the data again (the ~24 GB of features do not fit a free Drive; with the tabulated resampler
+that takes minutes). `... run-c.sh build` on a CPU runtime compiles and caches the CUDA binary without
+spending GPU time; a small source change can follow the bundle as `upload/src.patch` (a `git diff`).
+After training the run scores the pointer on the amateur bench. `scripts/prep-run-c.sh` prepares the
+same data on this machine (`data/feats-c`). Colab's free tier does not allow SSH or proxy tunnels into the runtime, so it is driven from notebook cells.
+
+## Tracker experiments
+
+Environment variables read when a tracker is made (`qv`, `qv listen`, the engine's replay tool). The first-find
+knobs of DESIGN §32, the quiet guard, measured blank offset and tempo of §33, and the tajweed-timed plan and display
+rules of §34 are off: their gates failed.
+
+| Variable | Default | Effect |
+|---|---|---|
+| `QV_X_VIS` | 0.8 | share of a search's jumps that lands on the visible page (§21.3) |
+| `QV_X_PAGE_PRIOR` | off | share of the mass a search puts on a page the reader opened (§32; tested 0.9) |
+| `QV_X_PAGE_TAIL` | 30 | words after the page that count as on it |
+| `QV_X_PAGE_FORMULA` | 0.06 | least share kept on the opening formulas before the first lock |
+| `QV_X_PAGE_ONSET` | off | share of an onset jump that lands on the reader's page when the place is off it (tested 0.6) |
+| `QV_X_PAGE_VOICE` | 250 | voiced frames (10 s) a reader's page may go without being shown Locked before its pull is undone |
+| `QV_X_YOUNG` | off | forward steps a place found by a new search (the first, or one of 2 s or more) or by a refocus makes before it shows at all (tested 3) |
+| `QV_X_LETTER` | off | 1: a word shown ahead of the filter's starts at its first letter, an earlier one at its last |
+| `QV_X_LEVEL_HOLD` | off | live level match (`qv listen`, the engine): while the model hears no phones the level stays where they were last heard and leaks this many nats a second, instead of falling into the silence (§33; tested 0.02) |
+| `QV_X_LEVEL_CAP` | 2.5 | the most (nats) the held level may stand above the running level |
+| `QV_X_QUIET` | off | 1: the quiet guard (§33): the voice band decides speech, a pause (the energy VAD's, or no phones and no voice) disarms the no-evidence drift and shows Paused until a phone, and only a phone of the next ayah's opening shows it |
+| `QV_X_QUIET_THR` | 0.35 | share of the floor-to-speech range a frame must reach to count as the voice |
+| `QV_X_QUIET_CARRY` | 5 | frames such a frame carries the voice over |
+| `QV_X_QUIET_MOD` | off | range (nats) the voice-band level must also show over the last second (tested 2.0: steady loud noise then stops the drift through it) |
+| `QV_X_QUIET_ARM` | 1 | 2: 15 loud frames also re-arm the drift |
+| `QV_X_BLANK` | off | a fixed blank offset (nats subtracted from the blank's log-posterior) |
+| `QV_X_CAL` | off | `pk`: the blank offset measured as the reader goes (§33): `QV_X_CAL_C` 3.4, `_TAU` 1.0, `_MEM` 200, `_D0` 2.0, `_N0` 15, `_MAX` 3.0 |
+| `QV_X_CAL_GATE` | 10 with `pk` | quiet frames (by the quiet guard, else the energy VAD) after which the offset is 0 and no candidate is taken |
+| `QV_X_CAL_VAD` | off | 1: that gate reads the energy VAD even under the quiet guard |
+| `QV_X_CAL_LOCKED` | off | 1: candidates only while a place is followed |
+| `QV_X_TEMPO` | off | 1: learn the reader's beat and hold lengths (§33; the plan reads them, priors otherwise); `QV_X_TEMPO_TRACE=1` prints them every 10 s, `=2` also each sample |
+| `QV_X_HOLD_MIN` | 0.20 | shortest hold (s) a class must have to count as held |
+| `QV_X_PLAN` | off | 1: the tajweed-timed plan (§34), as for a client that asks (`{"want":{"plans":true}}`, below): `qv listen` adds `ev`, `seq`, `age`, `now`, `plan` and `hold` to its pointer messages (every field older clients read keeps its value), sends a plan whose seq grew while the place shown stayed as `{"replan":{..}}` (which older clients pass over), and each 40 ms frame's voice level; the engine's `Heard` carries the plan, `Engine::replan()` the rest |
+| `QV_X_PLAN_HORIZON` | 0.44 | seconds of flow a plan covers past the moment its message is shown (time inside held letters does not count) |
+| `QV_X_HOLD_RELEASE` | 0 | a held letter inside a word, past its first letter and of a class heard twice, is left after this many times its expected time (0: only on evidence) |
+| `QV_X_WAQF_GATE` | 1 | 0: plans flow past waqf marks even for a reader who stops at them |
+| `QV_X_LEAD_HOLD` | off | 1: the display lead does not name the next word while the top holds a long madd, until the madd's expected time is up |
+| `QV_X_GHUNNAH_WIN` | off | 1: the 1.2 s evidence window near a held sound reads the ghunnah the tajweed colours mark (the doubled m/n test it replaces never held) |
+
+The display follower that plays the plans (§35) is quran-eg's, with its settings; `bench-hold`'s display row, `bench-drift`
+and the engine replay (with `QV_X_PLAN`) and `qv replay-log` read its parameters from `QV_M_*`:
+
+| Variable | Default | Effect |
+|---|---|---|
+| `QV_M_PLAN` | 1 | 0: plans are not played (today's path, the run-on counting only while the voice is present) |
+| `QV_M_FRESH` | 0.55 | evidence older than this (s) waits at the evidenced word's end (0: never) |
+| `QV_M_EXPIRE` | 0.4 | seconds without the voice after which a plan's remaining flow is dropped |
+| `QV_M_FF`, `QV_M_SMOOTH` | 0.85, 0.24 | share of the plan's own motion taken at once; seconds of the plan its goal averages |
+| `QV_M_VOICE` | 1 | 0: the clock, the run-on and news in a long silence do not wait for the voice (the dim still follows it) |
+| `QV_M_THR`, `QV_M_CARRY` | 0.35, 0.2 | the presence's threshold (share of the floor-to-speech range) and carry (s) |
+| `QV_M_DIM`, `QV_M_DELAY` | 0.35, 1.0 | opacity in silence (1: never dims) and the silence (s) before it dims |
+| `QV_M_REST` | 0.25 | words past the evidenced word a paused pointer rests at |
+| `QV_M_UNCROSS`, `QV_M_STRICT` | off | 1: ease back to the evidenced word's end when the voice drops past it; leave a held letter only on news |
+| `QV_M_SEQ` | 0.4 | seconds a new seq counts as the voice (not in a silence of over a second) |
+| `QV_M_CATCH` | 0 | share of a new plan's step forward closed at the glide's starting pace before the glide eases the rest |
+
+A client asks `qv listen` for plans (they come with the reader's tempo learned, as `QV_X_TEMPO`, and the voice level) or
+for the voice level alone with `{"want":{"plans":true,"voice":true}}` (either may be left out); once asked they go to
+every client for the rest of the session, and the pointers are the same as without (quran-eg asks when its motion
+settings use them; older listeners pass the message over).
+
+`qv listen --state <file>` (default `listen-state.json` in its working directory) keeps, with `QV_X_CAL` or
+`QV_X_TEMPO` on (or plans asked for), the blank offset per model file and input device and the reader's tempo: numbers
+only, never audio.
 
 Data under `data/` and runs under `runs/` are gitignored. The Quran text and anything derived from it come from Quran Foundation Content Sync and are not redistributed.

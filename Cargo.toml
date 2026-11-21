@@ -24,3 +24,8 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 3
+
+# Burn's CPU backend with two speed fixes for training (vendor/burn-flex: parallel in-place kernels
+# above 64K elements, parallel random fills); see docs/DESIGN.md §29.
+[patch.crates-io]
+burn-flex = { path = "vendor/burn-flex" }

@@ -90,10 +90,10 @@ pub fn pointer(run_dir: &Path, reference: &Path, audio: &Path, timing: &Path, op
                 let v = ch.verse[w.word as usize] as usize;
                 let a = ch.verse_first_word[v.saturating_sub(5)];
                 let b = ch.verse_first_word.get(v + 10).copied().unwrap_or(ch.words() as u32);
-                tracker.set_visible(a..b);
+                tracker.set_page(a..b, true);
             }
         }
-        tracker.push(lp, *e);
+        tracker.push_frame(lp, *e, post.voice[f]);
         shown.push(tracker.current());
     }
     report(audio, &truth, &shown, tracker.chain())

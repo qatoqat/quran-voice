@@ -40,7 +40,18 @@ pub struct EnrollArgs {
     /// Only find and cut the ayahs (into --work), without training.
     #[arg(long)]
     pub label_only: bool,
+    /// Fine-tune with run F's pauses (DESIGN §38): the readings after their previous ayah, long gaps, edge
+    /// pauses, breaths, and blank asked for in them, so the personal model does not unlearn the base's
+    /// silence in pauses. Off until a run F model passes its gates.
+    #[arg(long)]
+    pub pauses: bool,
 }
+
+/// What `--pauses` adds to the fine-tune: run F's recipe for pauses (scripts/kaggle/run-f.sh).
+pub const RUN_F_PAUSES: [&str; 14] = [
+    "--context", "0.4,2,6", "--concat", "0.15", "--gap", "20,160", "--gap-long", "0.3,160,400,0.1,400,800",
+    "--edge-pause", "0.5,300", "--breath", "0.5", "--pause-blank", "1.0,4",
+];
 
 /// The word a follower showed in each 40 ms frame (none while it searched).
 type Shown = Vec<Option<u32>>;
@@ -61,14 +72,15 @@ fn follow(post: &Posteriors, r: &Reference, start: Option<(u16, u16, u16)>) -> (
     if let Some(w0) = seed {
         tracker.seed(w0);
         let n = tracker.chain().words() as u32;
-        tracker.set_visible(w0..(w0 + 200).min(n));
+        tracker.set_page(w0..(w0 + 200).min(n), true);
     }
     let shown = post
         .logp
         .iter()
         .zip(&post.energy)
-        .map(|(lp, e)| {
-            tracker.push(lp, *e);
+        .zip(&post.voice)
+        .map(|((lp, e), v)| {
+            tracker.push_frame(lp, *e, *v);
             tracker.current().filter(|p| matches!(p.state, State::Locked | State::Paused)).map(|p| p.word)
         })
         .collect();
@@ -372,13 +384,14 @@ pub fn run(a: EnrollArgs) -> Result<()> {
         std::fs::copy(a.base.join(f), run.join(f))?;
     }
     println!("training on {n_train} readings (x{k}) + {}, {} held-out ayahs, {} steps", a.mix.display(), held.len(), a.steps);
-    let argv = [
+    let base = [
         "train", "--run", &run.display().to_string(), "--feats", &feat_list.join(","),
         "--valid-reciters", if hold_dir.is_some() { "enroll-hold" } else { "none" },
         "--init", &a.base.join("model.bpk").display().to_string(), "--steps", &a.steps.to_string(),
         "--warmup", "10", "--lr", "1e-4", "--max-frames", "7000", "--eval-every", "25", "--keep-ckpts",
         "--stream-only", "--chunks", "8", "--lefts", "8", "--level-match",
     ];
+    let argv = base.into_iter().chain(RUN_F_PAUSES.into_iter().filter(|_| a.pauses));
     #[derive(Parser)]
     struct Train {
         #[command(flatten)]

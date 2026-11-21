@@ -64,6 +64,8 @@ pub struct Settings {
     pub debug: bool,
     /// Keep the word being read on screen.
     pub auto_scroll: bool,
+    /// Stop listening when the reader closes with ṣadaqa-llāhu-l-ʿaẓīm (or ṣadaqa-llāhu-l-ʿaliyyu-l-ʿaẓīm).
+    pub stop_on_closing: bool,
     /// Engine chosen in the Listen bar: "qv", "tilawa" or "native".
     pub engine: String,
     /// Settings layout: 2 = the pointer sized by the text (stored settings before it get its new look).
@@ -74,7 +76,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { pointer: Pointer::default(), range: Range::default(), motion: Motion::default(), debug: true, auto_scroll: true, engine: "qv".into(), version: 2 }
+        Self { pointer: Pointer::default(), range: Range::default(), motion: Motion::default(), debug: true, auto_scroll: true, stop_on_closing: true, engine: "qv".into(), version: 2 }
     }
 }
 

@@ -86,10 +86,12 @@ fn sections() -> Vec<(&'static str, Vec<Control>)> {
             Control { key: "m.far_jump", label: "Fade on jumps over", kind: Kind::Range { min: 3, max: 40, step: 1, show: words }, get: |s| s.motion.far_jump.to_string(), set: |s, v| s.motion.far_jump = n(v) as u8 },
             Control { key: "m.max_ahead", label: "Run ahead up to", kind: Kind::Range { min: 0, max: 30, step: 1, show: tenths_word }, get: |s| s.motion.max_ahead.to_string(), set: |s, v| s.motion.max_ahead = n(v) as u8 },
             Control { key: "m.wait", label: "Wait before going back", kind: Kind::Range { min: 0, max: 5000, step: 100, show: ms }, get: |s| s.motion.wait_ms.to_string(), set: |s, v| s.motion.wait_ms = n(v) as u16 },
+            Control { key: "m.ayah_fade", label: "Fade out at ayah ends (experimental)", kind: Kind::Check, get: |s| s.motion.fade_at_ayah_end.to_string(), set: |s, v| s.motion.fade_at_ayah_end = v == "true" },
         ]),
         ("Display", vec![
             Control { key: "d.debug", label: "Tracker readout (Alt+Shift+D)", kind: Kind::Check, get: |s| s.debug.to_string(), set: |s, v| s.debug = v == "true" },
             Control { key: "d.scroll", label: "Keep the word on screen", kind: Kind::Check, get: |s| s.auto_scroll.to_string(), set: |s, v| s.auto_scroll = v == "true" },
+            Control { key: "d.close", label: "Stop listening at ṣadaqa-llāhu-l-ʿaẓīm", kind: Kind::Check, get: |s| s.stop_on_closing.to_string(), set: |s, v| s.stop_on_closing = v == "true" },
         ]),
     ]
 }

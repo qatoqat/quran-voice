@@ -4,17 +4,22 @@
 use burn::module::Module;
 use burn::prelude::*;
 use burn::tensor::DeviceType;
-use qv_model::{ModelConfig, StreamState};
+use qv_model::{FastModel, FastStream, ModelConfig};
+use qv_track::plan::{Out, Sender};
 use qv_track::{Chain, Options, Tracker};
 
 pub use qv_track::State;
+pub use qv_track::plan::Plan;
 
 #[path = "../../qv-audio/src/fbank.rs"]
 mod fbank;
+#[path = "../../qv-audio/src/level.rs"]
+mod level;
 #[allow(dead_code)]
 #[path = "../../qv-audio/src/resample.rs"]
 mod resample;
 use fbank::{Fbank, N_MELS};
+use level::Level;
 use resample::Stream16k;
 
 /// The model's sample rate (`resample.rs` resamples to it).
@@ -46,27 +51,39 @@ pub struct Heard {
     pub alts: Vec<Loc>,
     /// Slid into a look-alike ayah: the last shared word and where the reader went.
     pub slid: Option<(Loc, Loc)>,
+    /// Where the reader is and how the next half second goes (QV_X_PLAN, DESIGN §34), at the end of the audio heard. A
+    /// newer plan while the place shown stays comes from `Engine::replan`.
+    pub plan: Option<Plan>,
 }
 
+/// Voice levels kept for `Engine::voice` at most (10 s): a host that never asks keeps no more.
+const VOICE_KEEP: usize = 250;
+
 pub struct Engine {
-    model: qv_model::Model,
+    model: FastModel,
     norm: (Vec<f32>, Vec<f32>),
-    device: Device,
     fbank: Fbank,
     tracker: Tracker,
-    stream: StreamState,
+    stream: FastStream,
     resampler: Option<(u32, Stream16k)>,
     /// 16 kHz samples from absolute index `sample_base` on.
     samples: Vec<f32>,
     sample_base: usize,
-    /// Filterbank rows from absolute frame `feat_base` on.
+    /// Filterbank rows from absolute frame `feat_base` on, and each one's voice-band level before the level match.
     feats: Vec<f32>,
+    voices: Vec<f32>,
     feat_base: usize,
-    levels: Vec<f32>,
+    level: Level,
     band_limit: bool,
     heard: usize,
     /// Model output frames processed.
     done: usize,
+    /// Each 40 ms frame's voice level (audio time at its end, dB) not yet taken (`voice`); frames sent; the plan's seq
+    /// last returned, and a plan no `Heard` carried (`replan`).
+    voice_out: std::collections::VecDeque<(f32, f32)>,
+    voice_next: usize,
+    sender: Sender,
+    replan: Option<Plan>,
 }
 
 impl Engine {
@@ -75,25 +92,30 @@ impl Engine {
         let cfg: ModelConfig = serde_json::from_str(config).map_err(|e| format!("config: {e}"))?;
         let device = Device::enumerate(DeviceType::Flex)[0].clone();
         let record = burn::store::ModuleRecord::from_bytes(burn::tensor::Bytes::from_bytes_vec(model)).map_err(|e| format!("model: {e:?}"))?;
-        let model = cfg.init(&device).try_load_record(record).map_err(|e| format!("model: {e:?}"))?;
+        // Burn only reads the weights: steps run on the packed copy, and the Burn model is dropped.
+        let model = cfg.init(&device).try_load_record(record).map_err(|e| format!("model: {e:?}"))?.fast();
         let r: qv_text::reference::Reference = serde_json::from_slice(reference).map_err(|e| format!("reference: {e}"))?;
         let tracker = Tracker::new(Chain::new(&r), Options { lead_secs: 0.2, ..Options::default() });
         Ok(Engine {
             model,
             norm: serde_json::from_str(norm).map_err(|e| format!("norm: {e}"))?,
-            device,
             fbank: Fbank::new(),
             tracker,
-            stream: StreamState::new(LEFT),
+            stream: FastStream::new(LEFT),
             resampler: None,
             samples: Vec::new(),
             sample_base: 0,
             feats: Vec::new(),
+            voices: Vec::new(),
             feat_base: 0,
-            levels: Vec::new(),
+            level: Level::new(),
             band_limit: true,
             heard: 0,
             done: 0,
+            voice_out: std::collections::VecDeque::new(),
+            voice_next: 0,
+            sender: Sender::default(),
+            replan: None,
         })
     }
 
@@ -115,16 +137,17 @@ impl Engine {
         if have > computed {
             let (from, to) = (computed * 160 - self.sample_base, (have - 1) * 160 + 400 - self.sample_base);
             let mut new = self.fbank.compute(&self.samples[from..to]);
-            self.levels.extend(new.chunks(N_MELS).map(|r| r.iter().sum::<f32>() / N_MELS as f32));
-            if self.levels.len() > 1000 {
-                self.levels.drain(..self.levels.len() - 1000);
+            self.voices.extend(new.chunks(N_MELS).map(level::voice));
+            while 4 * self.voice_next + 4 <= self.frames() {
+                let db = self.frame_voice(self.voice_next) * 4.343;
+                if self.voice_out.len() == VOICE_KEEP {
+                    self.voice_out.pop_front();
+                }
+                self.voice_out.push_back(((self.voice_next + 1) as f32 * qv_track::FRAME_SECS, db));
+                self.voice_next += 1;
             }
             // Running level match over the last 10 s, as in `qv listen`.
-            let mut sorted = self.levels.clone();
-            sorted.sort_by(f32::total_cmp);
-            let half = sorted.len() / 2;
-            let speech = sorted[half..].iter().sum::<f32>() / (sorted.len() - half) as f32;
-            let shift = SPEECH_LEVEL - speech;
+            let shift = self.level.shift(&new, SPEECH_LEVEL, self.tracker.hearing());
             new.iter_mut().for_each(|v| *v += shift);
             self.feats.extend(new);
             // The next filterbank frame starts at sample `have * 160`.
@@ -133,11 +156,12 @@ impl Engine {
             self.sample_base = have * 160;
         }
         self.tracker.set_lead(latency);
-        let mut last = None;
+        let (mut last, mut stepped) = (None, false);
         while qv_model::out_frames(self.frames()) > self.done + CHUNK && 4 * self.done + 4 * CHUNK + 3 <= self.frames() {
+            stepped = true;
             for (k, row) in self.step().iter().enumerate() {
-                let e = self.frame_energy(self.done + k);
-                if let Some(p) = self.tracker.push(row, e) {
+                let (e, v) = (self.frame_energy(self.done + k), self.frame_voice(self.done + k));
+                if let Some(p) = self.tracker.push_frame(row, e, v) {
                     last = Some(p);
                 }
             }
@@ -145,11 +169,23 @@ impl Engine {
             // Earlier rows are in the model's streaming state now.
             let drop = (4 * self.done).saturating_sub(self.feat_base).min(self.feats.len() / N_MELS);
             self.feats.drain(..drop * N_MELS);
+            self.voices.drain(..drop);
             self.feat_base += drop;
         }
         let t = self.done as f32 * qv_track::FRAME_SECS;
+        // The plan at the last block's end; a new seq while the place shown stays waits for `replan`.
+        let plan = if stepped { self.tracker.plan() } else { None };
+        let (p, plan) = match self.sender.block(last, plan) {
+            Some(Out::Pointer(p, plan)) => (p, plan),
+            Some(Out::Replan(pl)) => {
+                self.replan = Some(pl);
+                return None;
+            }
+            None => return None,
+        };
+        self.replan = None;
         let chain = self.tracker.chain();
-        last.map(|p| Heard {
+        Some(Heard {
             word: p.word,
             loc: p.loc,
             letter: p.letter,
@@ -160,15 +196,51 @@ impl Engine {
             t,
             alts: p.alts[..p.n_alts as usize].iter().map(|&w| chain.loc[w as usize]).collect(),
             slid: p.slid.map(|(a, b)| (chain.loc[a as usize], chain.loc[b as usize])),
+            plan,
         })
+    }
+
+    /// A new plan (QV_X_PLAN) the last `push` made while the place shown stayed, which no `Heard` carried: the top got
+    /// further. Kept until taken or until a `Heard` comes, so a host that never asks sees `push` exactly as before plans.
+    pub fn replan(&mut self) -> Option<Plan> {
+        self.replan.take()
+    }
+
+    /// Whether the tracker makes plans (QV_X_PLAN): `push` then carries them, and a display follows them and `voice`.
+    pub fn plans(&self) -> bool {
+        self.tracker.plans()
+    }
+
+    /// The voice level of each 40 ms frame heard since the last call, as (audio time at its end, dB): the number the
+    /// tracker reads, for a display that follows the voice between places (the last 10 s at most).
+    pub fn voice(&mut self) -> Vec<(f32, f32)> {
+        self.voice_out.drain(..).collect()
     }
 
     /// The words on screen, a relocation prior.
     pub fn set_visible(&mut self, first: Loc, last: Loc) {
+        self.set_page(first, last, false);
+    }
+
+    /// The words on screen; `by_reader`: the reader opened them (not the pointer's own navigation), so a
+    /// search starts there (`Tracker::set_page`).
+    pub fn set_page(&mut self, first: Loc, last: Loc, by_reader: bool) {
         let find = |l: Loc| self.tracker.chain().loc.iter().position(|&x| x == l).map(|i| i as u32);
         if let (Some(a), Some(b)) = (find(first), find(last)) {
-            self.tracker.set_visible(a.min(b)..a.max(b) + 1);
+            self.tracker.set_page(a.min(b)..a.max(b) + 1, by_reader);
         }
+    }
+
+    /// The blank offset now and the evidence behind it, in spike candidates ((0, 0) unless QV_X_CAL or
+    /// QV_X_BLANK is set): what a host keeps per model and microphone when a session ends.
+    pub fn calibration(&self) -> (f32, f32) {
+        self.tracker.calibration()
+    }
+
+    /// Starts the measured blank offset at a value remembered from an earlier session, worth `weight`
+    /// candidates; the session's own evidence takes over as it comes.
+    pub fn set_calibration(&mut self, d: f32, weight: f32) {
+        self.tracker.set_calibration(d, weight);
     }
 
     /// For comparison only: 16 kHz input goes in as it is, without the band limit training audio had
@@ -196,16 +268,7 @@ impl Engine {
             .chunks(N_MELS)
             .flat_map(|r| r.iter().enumerate().map(|(i, v)| (v - self.norm.0[i]) / self.norm.1[i]))
             .collect();
-        let t = Tensor::<1>::from_data(TensorData::new(x, [n * N_MELS]), &self.device).reshape([1, n, N_MELS]);
-        let lp = self.model.forward_stream(t, &mut self.stream);
-        let data: Vec<f32> = lp.into_data().convert::<f32>().try_to_vec::<f32>().expect("model output is f32");
-        data.chunks(CLASSES)
-            .map(|c| {
-                let mut row = [0f32; CLASSES];
-                row.copy_from_slice(c);
-                row
-            })
-            .collect()
+        self.stream.step(&self.model, &x, n).as_chunks::<CLASSES>().0.to_vec()
     }
 
     /// Filterbank frames computed so far (absolute).
@@ -213,12 +276,24 @@ impl Engine {
         self.feat_base + self.feats.len() / N_MELS
     }
 
-    /// Mean filterbank energy of the four rows behind model frame `f`.
-    fn frame_energy(&self, f: usize) -> f32 {
+    /// The four rows behind model frame `f`, as indices into the rows kept.
+    fn frame_rows(&self, f: usize) -> std::ops::Range<usize> {
         let frames = self.frames();
         let a = (f * 4).min(frames.saturating_sub(1)).max(self.feat_base) - self.feat_base;
         let b = (f * 4 + 4).min(frames).max(self.feat_base) - self.feat_base;
-        let rows = &self.feats[a * N_MELS..b.max(a) * N_MELS];
+        a..b.max(a)
+    }
+
+    /// Mean filterbank energy of the four rows behind model frame `f`.
+    fn frame_energy(&self, f: usize) -> f32 {
+        let r = self.frame_rows(f);
+        let rows = &self.feats[r.start * N_MELS..r.end * N_MELS];
+        rows.iter().sum::<f32>() / rows.len().max(1) as f32
+    }
+
+    /// Mean voice-band level of the four rows behind model frame `f`.
+    fn frame_voice(&self, f: usize) -> f32 {
+        let rows = &self.voices[self.frame_rows(f)];
         rows.iter().sum::<f32>() / rows.len().max(1) as f32
     }
 }

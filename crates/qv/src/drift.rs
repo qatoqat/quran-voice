@@ -3,12 +3,16 @@
 //! mumbling, a dropout) while the reader goes on. Scenarios are spliced from held-out professional
 //! recitations at word boundaries found by forced alignment. Scored per 40 ms frame against the word
 //! being recited, for the tracker and for the pointer as displayed (the `qv-motion` follower the
-//! extension and quran-eg move it with), and for Tilawa's timeline when one sits beside the dumped WAV.
+//! extension and quran-eg move it with; with plans, QV_X_PLAN, as it plays them, DESIGN §35), and for
+//! Tilawa's timeline when one sits beside the dumped WAV.
 use crate::infer::{Listener, Posteriors};
 use anyhow::Result;
 use qv_motion::{Follower, Params, Reading};
 use qv_text::reference::Reference;
+use qv_track::plan::{Out, Sender};
 use qv_track::{Chain, FRAME_SECS, Options, State, Tracker};
+use rayon::prelude::*;
+use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
 const SR: f32 = 16000.0;
@@ -71,6 +75,14 @@ fn scenarios() -> Vec<Scenario> {
     ]
 }
 
+/// The ayahs the scenarios are spliced from, in order: their clean recitations are `qv bench-hold`'s other readers.
+pub(crate) fn ayahs() -> Vec<(u16, u16)> {
+    let mut v: Vec<(u16, u16)> = scenarios().iter().flat_map(|sc| &sc.pieces).filter_map(|p| if let Piece::Words { s, a, .. } = *p { Some((s, a)) } else { None }).collect();
+    v.sort_unstable();
+    v.dedup();
+    v
+}
+
 /// An ayah's audio and the sample where each of its words starts (and where the last one ends).
 struct Clip {
     x: Vec<f32>,
@@ -84,7 +96,10 @@ fn clip(aligner: &Listener, ch: &Chain, x: Vec<f32>, s: u16, a: u16) -> Option<C
     let v = ch.verse[w0 as usize] as usize;
     let n = ch.verse_first_word.get(v + 1).map_or(ch.words() as u32, |&x| x) - w0;
     let unit = |w: u32| ch.word_start.get(w as usize).map_or(ch.len(), |&u| u as usize);
-    let post = aligner.run(&aligner.fbank(&x));
+    // The block path whatever QV_BLOCK says: these cuts and word times are the bench's fixture. Where a
+    // reciter repeats a phrase (Ayman Sowaid in 2:14, 2:17, 2:19, 18:2 and 36:14), which repeat a word
+    // aligns to flips on the small differences between the forward passes.
+    let post = aligner.run_block(&aligner.fbank(&x));
     let spans = qv_track::align::viterbi(ch, &post.logp, unit(w0), unit(w0 + n));
     let starts: Option<Vec<usize>> = (0..n).map(|k| spans.iter().find(|sp| sp.pos >= unit(w0 + k)).map(|sp| (sp.start * 640).saturating_sub(LEAD))).collect();
     let end = spans.last().map(|sp| ((sp.start + sp.frames) * 640 + LEAD).min(x.len()))?;
@@ -102,7 +117,7 @@ struct Truth {
     holds: Vec<(f32, f32, u32)>,
 }
 
-fn build(sc: &Scenario, clips: &mut dyn FnMut(u16, u16) -> Option<Clip>) -> Option<(Vec<f32>, Truth)> {
+fn build<'a>(sc: &Scenario, clips: impl Fn(u16, u16) -> Option<&'a Clip>) -> Option<(Vec<f32>, Truth)> {
     let mut audio: Vec<f32> = Vec::new();
     let mut truth = Truth::default();
     let mut rng = crate::data::Rng(11);
@@ -236,13 +251,16 @@ fn score(truth: &Truth, shown: &Shown) -> Score {
 }
 
 /// The tracker over the recording, with the page prior the extension and quran-eg send (the
-/// reader's ayah, 5 before and 10 after); returns its frames and the follower's display.
-fn follow(ch: &Chain, r: &Reference, post: &Posteriors, truth: &Truth) -> (Shown, Shown) {
+/// reader's ayah, 5 before and 10 after); returns its frames, the follower's display and the
+/// QV_DRIFT_TRACE lines. With plans the display follows them and the voice level (`qv_motion::Params::from_env`), as
+/// a client of `qv listen` gets them; without, exactly as before.
+fn follow(ch: &Chain, r: &Reference, post: &Posteriors, truth: &Truth) -> (Shown, Shown, String) {
     let mut tracker = Tracker::new(Chain::new(r), Options::default());
     let mut follower = Follower::default();
-    let params = Params::default();
-    let (mut tracked, mut displayed) = (Vec::new(), Vec::new());
-    let mut msg = None;
+    let plans = tracker.plans();
+    let params = if plans { Params::from_env() } else { Params::default() };
+    let (mut tracked, mut displayed, mut trace) = (Vec::new(), Vec::new(), String::new());
+    let (mut msg, mut sender, mut shown, mut heard) = (None, Sender::default(), None, 0);
     for (f, (lp, e)) in post.logp.iter().zip(&post.energy).enumerate() {
         let t = f as f32 * FRAME_SECS;
         if f % 25 == 0 {
@@ -251,10 +269,10 @@ fn follow(ch: &Chain, r: &Reference, post: &Posteriors, truth: &Truth) -> (Shown
                 let v = ch.verse[wd as usize] as usize;
                 let a = ch.verse_first_word[v.saturating_sub(5)];
                 let b = ch.verse_first_word.get(v + 10).copied().unwrap_or(ch.words() as u32);
-                tracker.set_visible(a..b);
+                tracker.set_page(a..b, true);
             }
         }
-        if let Some(p) = tracker.push(lp, *e) {
+        if let Some(p) = tracker.push_frame(lp, *e, post.voice[f]) {
             msg = Some(p);
         }
         let cur = tracker.current().filter(|p| p.loc.0 > 0 && p.state != State::Searching);
@@ -264,7 +282,8 @@ fn follow(ch: &Chain, r: &Reference, post: &Posteriors, truth: &Truth) -> (Shown
             let (q, push) = tracker.quality();
             let truth_w = word_at(truth, t).map_or(-1, i64::from);
             let masked = truth.masks.iter().any(|&(a, b)| t >= a && t < b);
-            eprintln!(
+            let _ = writeln!(
+                trace,
                 "  t {t:6.2}{} peak {peak:.2} e {e:5.2} q {q:.2} push {push:.2} {:?} off {}",
                 if masked { "*" } else { " " },
                 cur.map(|p| p.state),
@@ -272,33 +291,63 @@ fn follow(ch: &Chain, r: &Reference, post: &Posteriors, truth: &Truth) -> (Shown
             );
         }
         tracked.push(cur.map(|p| p.word));
+        // A frame's voice level reaches the display 0.06 s after it ends (with plans, as `qv listen` sends it).
+        while plans && (heard + 1) as f32 * FRAME_SECS + 0.06 <= t {
+            follower.voice((heard + 1) as f32 * FRAME_SECS, post.voice[heard] * 4.343, f64::from(t), &params);
+            heard += 1;
+        }
+        // Just inside the last word of `w`'s ayah.
+        let end = |w: u32| {
+            let v = ch.verse[w as usize] as usize;
+            let last = ch.verse_first_word.get(v + 1).map_or(ch.words() as u32, |&w| w) - 1;
+            last as f32 + 0.95
+        };
         // Messages go out once per 320 ms block, as the engine sends them.
         if f % 8 == 7 {
-            if let Some(p) = msg.take() {
-                let reading = match p.state {
-                    State::Locked => Some(Reading::Locked),
-                    State::Tentative => Some(Reading::Tentative),
-                    State::Drifting => Some(Reading::Drifting),
-                    State::Paused => Some(Reading::Paused),
-                    State::Searching => None,
-                };
-                match reading.filter(|_| p.loc.0 > 0) {
-                    Some(rd) => {
-                        let letters = ch.word_letters(p.word);
-                        let frac = if letters > 0 { ((f32::from(p.letter) + 0.5) / f32::from(letters)).min(0.95) } else { 0.5 };
-                        follower.update(p.word as f32 + frac, rd, p.confidence, p.speed, t, f64::from(t), &params);
-                        let v = ch.verse[p.word as usize] as usize;
-                        let last = ch.verse_first_word.get(v + 1).map_or(ch.words() as u32, |&w| w) - 1;
-                        follower.set_end(Some(last as f32 + 0.95));
+            match sender.block(msg.take(), tracker.plan()) {
+                Some(Out::Pointer(p, plan)) => {
+                    let reading = match p.state {
+                        State::Locked => Some(Reading::Locked),
+                        State::Tentative => Some(Reading::Tentative),
+                        State::Drifting => Some(Reading::Drifting),
+                        State::Paused => Some(Reading::Paused),
+                        State::Searching => None,
+                    };
+                    match reading.filter(|_| p.loc.0 > 0) {
+                        Some(rd) => {
+                            match plan.filter(|_| params.plan && rd == Reading::Locked) {
+                                Some(pl) => follower.update_plan(&crate::hold::motion_plan(&pl), rd, p.confidence, p.speed, t, f64::from(t), &params),
+                                None => {
+                                    let letters = ch.word_letters(p.word);
+                                    let frac = if letters > 0 { ((f32::from(p.letter) + 0.5) / f32::from(letters)).min(0.95) } else { 0.5 };
+                                    follower.update(p.word as f32 + frac, rd, p.confidence, p.speed, t, f64::from(t), &params)
+                                }
+                            };
+                            follower.set_end(Some(end(p.word)));
+                            shown = Some((rd, p.confidence, p.speed));
+                        }
+                        None => {
+                            follower.hide();
+                            shown = None;
+                        }
                     }
-                    None => follower.hide(),
                 }
+                Some(Out::Replan(pl)) => {
+                    if let Some((rd, conf, speed)) = shown.filter(|_| params.plan) {
+                        follower.update_plan(&crate::hold::motion_plan(&pl), rd, conf, speed, t, f64::from(t), &params);
+                        follower.set_end(Some(end(pl.ev.0)));
+                    }
+                }
+                None => {}
             }
         }
         displayed.push(follower.tick(f64::from(t), FRAME_SECS, &params).map(|(x, _)| x.max(0.0) as u32));
     }
-    (tracked, displayed)
+    (tracked, displayed, trace)
 }
+
+/// One scenario's scores per follower, and its QV_DRIFT_TRACE lines.
+type Outcome = (Vec<(&'static str, Score)>, String);
 
 /// Tilawa's timeline (`scripts/tilawa-timeline.mjs`) as frames of words shown.
 fn tilawa(ch: &Chain, path: &Path, frames: usize) -> Option<Shown> {
@@ -352,48 +401,63 @@ pub struct DriftArgs {
 pub fn run(a: DriftArgs) -> Result<()> {
     let r = Reference::load(&a.reference)?;
     let ch = Chain::new(&r);
-    let aligner = Listener::load(&a.aligner, None)?;
+    let aligner = Listener::load_burn(&a.aligner, None)?;
     let listener = Listener::load(&a.run, None)?;
     let agent: ureq::Agent = ureq::Agent::config_builder().ip_family(ureq::config::IpFamily::Ipv4Only).build().into();
-    let mut total: [Score; 3] = Default::default();
-    let mut have_tilawa = false;
-    for folder in &a.folders {
-        let mut cache = std::collections::HashMap::new();
-        for sc in scenarios() {
-            let mut clips = |s: u16, ay: u16| -> Option<Clip> {
-                if !cache.contains_key(&(s, ay)) {
-                    let x = crate::bench::fetch(&agent, &a.cache, folder, s, ay).ok()?;
-                    cache.insert((s, ay), clip(&aligner, &ch, x, s, ay)?);
-                }
-                let c = cache.get(&(s, ay))?;
-                Some(Clip { x: c.x.clone(), first_word: c.first_word, starts: c.starts.clone(), end: c.end })
-            };
-            let Some((audio, truth)) = build(&sc, &mut clips) else {
-                println!("{folder:<36} {:<28} could not be built", sc.name);
-                continue;
-            };
+    let scs = scenarios();
+    // Every ayah the scenarios use, per folder: fetched in order (the cache on disk), aligned in parallel.
+    let mut need: Vec<(usize, u16, u16)> = Vec::new();
+    for fi in 0..a.folders.len() {
+        for p in scs.iter().flat_map(|sc| &sc.pieces) {
+            if let Piece::Words { s, a: ay, .. } = *p
+                && !need.contains(&(fi, s, ay))
+            {
+                need.push((fi, s, ay));
+            }
+        }
+    }
+    let audio: Vec<Option<Vec<f32>>> = need.iter().map(|&(fi, s, ay)| crate::bench::fetch(&agent, &a.cache, &a.folders[fi], s, ay).ok()).collect();
+    let clips: std::collections::HashMap<(usize, u16, u16), Clip> =
+        need.par_iter().zip(audio).filter_map(|(&(fi, s, ay), x)| Some(((fi, s, ay), clip(&aligner, &ch, x?, s, ay)?))).collect();
+    // Scenarios are independent: run in parallel, reported in order.
+    let jobs: Vec<(usize, &Scenario)> = (0..a.folders.len()).flat_map(|fi| scs.iter().map(move |sc| (fi, sc))).collect();
+    let results: Vec<Result<Option<Outcome>>> = jobs
+        .par_iter()
+        .map(|&(fi, sc)| {
+            let Some((audio, truth)) = build(sc, |s, ay| clips.get(&(fi, s, ay))) else { return Ok(None) };
             let post = listener.run(&listener.fbank(&audio));
-            let (tracked, displayed) = follow(&ch, &r, &post, &truth);
+            let (tracked, displayed, trace) = follow(&ch, &r, &post, &truth);
             let mut scored = vec![("tracker", score(&truth, &tracked)), ("display", score(&truth, &displayed))];
             if let Some(d) = &a.dump {
                 std::fs::create_dir_all(d)?;
-                let stem = d.join(format!("{folder}__{}", sc.name.replace([' ', ':', '>', '(', ')'], "_")));
+                let stem = d.join(format!("{}__{}", a.folders[fi], sc.name.replace([' ', ':', '>', '(', ')'], "_")));
                 std::fs::write(stem.with_extension("wav"), crate::feedback::wav16(&audio))?;
                 if let Some(t) = tilawa(&ch, &stem.with_extension("tilawa.json"), tracked.len()) {
                     scored.push(("tilawa", score(&truth, &t)));
-                    have_tilawa = true;
                 }
             }
-            for (k, (who, s)) in scored.into_iter().enumerate() {
-                println!("{folder:<36} {:<28} {who:<8} {}", sc.name, fmt(&s));
-                let t = &mut total[k];
-                t.frames += s.frames;
-                t.exact += s.exact;
-                t.near += s.near;
-                t.relocations.extend(s.relocations);
-                t.masks.extend(s.masks);
-                t.holds.extend(s.holds);
-            }
+            Ok(Some((scored, trace)))
+        })
+        .collect();
+    let mut total: [Score; 3] = Default::default();
+    let mut have_tilawa = false;
+    for (&(fi, sc), res) in jobs.iter().zip(results) {
+        let folder = &a.folders[fi];
+        let Some((scored, trace)) = res? else {
+            println!("{folder:<36} {:<28} could not be built", sc.name);
+            continue;
+        };
+        eprint!("{trace}");
+        have_tilawa |= scored.len() > 2;
+        for (k, (who, s)) in scored.into_iter().enumerate() {
+            println!("{folder:<36} {:<28} {who:<8} {}", sc.name, fmt(&s));
+            let t = &mut total[k];
+            t.frames += s.frames;
+            t.exact += s.exact;
+            t.near += s.near;
+            t.relocations.extend(s.relocations);
+            t.masks.extend(s.masks);
+            t.holds.extend(s.holds);
         }
     }
     println!();

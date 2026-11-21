@@ -33,14 +33,14 @@ pub fn run(run_dir: &Path, reference: &Path, audio: &Path, span: &str) -> Result
         println!("  {label:<10} n={:<3} median {:.1} counts  [{:.1} .. {:.1}]", c.len(), c[c.len() / 2], c[0], c[c.len() - 1]);
     }
     for f in &found {
-        if let Issue::Madd { counts, class } = f.issue {
-            if class == MADD_MUNFASIL || class == MADD_MUTTASIL {
-                let (s, a, w) = chain.loc[f.word as usize];
-                let text = r.words.iter().find(|x| (x.surah, x.ayah, x.pos) == (s, a, w)).map_or("", |x| x.text.as_str());
-                let sp = spans.iter().find(|x| x.pos == f.pos).unwrap();
-                let kind = if class == MADD_MUNFASIL { "munfasil" } else { "muttasil" };
-                println!("  {kind:<9} {s}:{a}:{w} {text}  at {:.2}s  {counts:.1} counts", sp.start as f32 * 0.04);
-            }
+        if let Issue::Madd { counts, class } = f.issue
+            && (class == MADD_MUNFASIL || class == MADD_MUTTASIL)
+        {
+            let (s, a, w) = chain.loc[f.word as usize];
+            let text = r.words.iter().find(|x| (x.surah, x.ayah, x.pos) == (s, a, w)).map_or("", |x| x.text.as_str());
+            let sp = spans.iter().find(|x| x.pos == f.pos).unwrap();
+            let kind = if class == MADD_MUNFASIL { "munfasil" } else { "muttasil" };
+            println!("  {kind:<9} {s}:{a}:{w} {text}  at {:.2}s  {counts:.1} counts", sp.start as f32 * 0.04);
         }
     }
     match munfasil_lambda(&madd_sample(&chain, &spans, Some(&post.energy))) {

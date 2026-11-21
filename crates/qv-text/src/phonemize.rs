@@ -1,11 +1,14 @@
 use crate::units::{self, consonant, id};
 
-/// One base letter with its combining marks and the tajweed rule classes that touch it.
+/// One base letter with its combining marks and the tajweed rule classes that touch it. `own`: the rule whose tag
+/// encloses the base letter itself; a tag often opens on the vowel mark of the letter before (م<rule
+/// class=idgham_ghunnah>َن</rule>), which gives that letter the rule too, though it is not the one it colours.
 #[derive(Debug, Default, Clone)]
 struct Letter {
     base: char,
     marks: Vec<char>,
     rules: Vec<String>,
+    own: Option<String>,
 }
 
 impl Letter {
@@ -31,6 +34,8 @@ pub struct WordUnits {
     pub letters: Vec<u16>,
     /// Madd class per connected unit (see `MADD_*`); 0 for non-madd units.
     pub madd: Vec<u8>,
+    /// Timing kind per connected unit (see `HOLD_*`), from the tajweed colours.
+    pub hold: Vec<u8>,
     pub pause: Vec<u8>,
     pub start: Vec<u8>,
 }
@@ -67,7 +72,7 @@ fn parse(tajweed: &str) -> Vec<Letter> {
                 }
             }
         } else if ('\u{621}'..='\u{64A}').contains(&c) || matches!(c, '\u{66E}' | '\u{671}' | '\u{6E5}' | '\u{6E6}') {
-            out.push(Letter { base: c, marks: vec![], rules: rule.iter().cloned().collect() });
+            out.push(Letter { base: c, marks: vec![], rules: rule.iter().cloned().collect(), own: rule.clone() });
         }
     }
     out
@@ -329,6 +334,88 @@ fn madd_classes(ls: &[Letter], units: &[u8], letters: &[u16]) -> Vec<u8> {
         .collect()
 }
 
+pub const HOLD_NONE: u8 = 0;
+pub const HOLD_SHADDAH: u8 = 1;
+pub const HOLD_GHUNNAH: u8 = 2;
+pub const HOLD_NATURAL: u8 = 3;
+pub const HOLD_MUNFASIL: u8 = 4;
+pub const HOLD_MUTTASIL: u8 = 5;
+pub const HOLD_LAZIM: u8 = 6;
+/// 'arid lil-sukun and lin: held where the reader stops.
+pub const HOLD_ARID: u8 = 7;
+
+fn has_hamza(l: &Letter) -> bool {
+    matches!(l.base, 'ء' | 'أ' | 'إ' | 'ؤ' | 'ئ') || l.has('\u{654}') || l.has('\u{655}')
+}
+
+/// Muqatta'at names held as lazim (three units with a long vowel in the middle); the others are natural.
+const MUQ_LAZIM: &[char] = &['ل', 'م', 'ص', 'ك', 'س', 'ق', 'ن'];
+
+/// One timing kind per connected unit, from the mushaf's tajweed colours (DESIGN §33). Ghunnah: the ikhfa nasal,
+/// a noon or meem mushaddad, the letter a noon, tanween or meem merges into with ghunnah (a waw or ya too, where
+/// the text writes no shaddah), the m read under iqlab, a meem sakin hidden before b. Shaddah: the first consonant
+/// of any other letter with one. Long vowels by `madd`, except a muttasil with no hamza after it in its word (waw
+/// al-jama'a before a word that starts with one), which is munfasil; in the muqatta'at, lazim for the three-unit
+/// names and the ya of 'ayn. `madd` itself is not touched: the tracker and the checker read it.
+fn hold_classes(ls: &[Letter], units: &[u8], letters: &[u16], madd: &[u8], muqattaat: bool) -> Vec<u8> {
+    let first_sounding = ls.iter().position(|l| l.base != 'ٱ').unwrap_or(0);
+    let own = |l: &Letter, r: &str| l.own.as_deref() == Some(r);
+    units
+        .iter()
+        .zip(letters)
+        .enumerate()
+        .map(|(k, (&u, &li))| {
+            let l = ls.get(li as usize);
+            let first_of_letter = k == 0 || letters[k - 1] != li;
+            let name = units::name(u);
+            let long = matches!(name, "A" | "I" | "U");
+            match l {
+                Some(l) if muqattaat => {
+                    if long {
+                        if MUQ_LAZIM.contains(&l.base) { HOLD_LAZIM } else { HOLD_NATURAL }
+                    } else if l.base == 'ع' && name == "y" {
+                        HOLD_LAZIM
+                    } else {
+                        HOLD_NONE
+                    }
+                }
+                _ if long => match madd.get(k).copied().unwrap_or(MADD_NONE) {
+                    MADD_TABII => HOLD_NATURAL,
+                    MADD_MUNFASIL => HOLD_MUNFASIL,
+                    MADD_MUTTASIL if !ls.get(li as usize + 1..).unwrap_or_default().iter().any(has_hamza) => HOLD_MUNFASIL,
+                    MADD_MUTTASIL => HOLD_MUTTASIL,
+                    MADD_LAZIM => HOLD_LAZIM,
+                    MADD_ARID => HOLD_ARID,
+                    _ => HOLD_NONE,
+                },
+                _ if name == "N" => HOLD_GHUNNAH,
+                Some(l) if !matches!(name, "a" | "i" | "u") => {
+                    let shaddah = l.has('\u{651}');
+                    if matches!(l.base, 'ن' | 'م') && matches!(name, "n" | "m") && own(l, "ghunnah") {
+                        HOLD_GHUNNAH
+                    } else if first_of_letter
+                        && li as usize == first_sounding
+                        && matches!(l.base, 'ن' | 'م' | 'و' | 'ي')
+                        && matches!(name, "n" | "m" | "w" | "y")
+                        && (own(l, "idgham_ghunnah") || own(l, "idgham_shafawi"))
+                    {
+                        HOLD_GHUNNAH
+                    } else if name == "m" && l.has_rule("iqlab") && ((l.base == 'ن' && own(l, "iqlab")) || !first_of_letter) {
+                        HOLD_GHUNNAH
+                    } else if name == "m" && l.base == 'م' && own(l, "ikhafa_shafawi") && !l.vowelled() && !shaddah {
+                        HOLD_GHUNNAH
+                    } else if first_of_letter && shaddah {
+                        HOLD_SHADDAH
+                    } else {
+                        HOLD_NONE
+                    }
+                }
+                _ => HOLD_NONE,
+            }
+        })
+        .collect()
+}
+
 const WASL_KASR: &[&str] = &["ٱمشو", "ٱقضو", "ٱبنو", "ٱئتو", "ٱمضو"];
 
 fn skeleton(ls: &[Letter]) -> String {
@@ -340,8 +427,9 @@ pub fn phonemize(tajweed: &str, muqattaat_word: bool) -> WordUnits {
     if muqattaat_word {
         if let Some(u) = muqattaat(&ls) {
             let letters = muqattaat_letters(&ls);
-            let madd = u.iter().map(|&x| if matches!(units::name(x), "A" | "I" | "U") { MADD_LAZIM } else { MADD_NONE }).collect();
-            return WordUnits { connected: u.clone(), letters, madd, pause: u.clone(), start: u };
+            let madd: Vec<u8> = u.iter().map(|&x| if matches!(units::name(x), "A" | "I" | "U") { MADD_LAZIM } else { MADD_NONE }).collect();
+            let hold = hold_classes(&ls, &u, &letters, &madd, true);
+            return WordUnits { connected: u.clone(), letters, madd, hold, pause: u.clone(), start: u };
         }
     }
     let mut o = Out { u: vec![], letters: vec![], cur: 0, tanween: None, ta_marbuta: false, silah: false };
@@ -352,6 +440,7 @@ pub fn phonemize(tajweed: &str, muqattaat_word: bool) -> WordUnits {
     let connected = o.u.clone();
     let letters = o.letters.clone();
     let madd = madd_classes(&ls, &connected, &letters);
+    let hold = hold_classes(&ls, &connected, &letters, &madd, false);
 
     let mut pause = connected.clone();
     if let Some(k) = o.tanween {
@@ -383,7 +472,7 @@ pub fn phonemize(tajweed: &str, muqattaat_word: bool) -> WordUnits {
         };
         start.splice(0..0, [id("'"), id(v)]);
     }
-    WordUnits { connected, letters, madd, pause, start }
+    WordUnits { connected, letters, madd, hold, pause, start }
 }
 
 fn muqattaat_letters(ls: &[Letter]) -> Vec<u16> {
@@ -421,5 +510,41 @@ mod tests {
         assert_eq!(c("<rule class=ham_wasl>ٱ</rule>للَّهِ"), "l A h i");
         assert_eq!(c("قَيِّم<rule class=idgham_wo_ghunnah>\u{8F0}ا</rule>"), "q a y i m a");
         assert_eq!(to_string(&phonemize("<rule class=ham_wasl>ٱ</rule>دۡعُو<rule class=slnt>اْ</rule>", false).start), "' u d E U");
+    }
+
+    /// Units with their timing kinds (`HOLD_*`, after a colon).
+    fn holds(s: &str, muqattaat: bool) -> String {
+        let w = phonemize(s, muqattaat);
+        let unit = |(&u, &h): (&u8, &u8)| if h == HOLD_NONE { units::name(u).to_string() } else { format!("{}:{h}", units::name(u)) };
+        w.connected.iter().zip(&w.hold).map(unit).collect::<Vec<_>>().join(" ")
+    }
+
+    #[test]
+    fn hold_kinds_follow_the_tajweed_colours() {
+        // 36:16:4, 78:1:1: noon and meem mushaddad.
+        assert_eq!(holds("إ\u{650}<rule class=ghunnah>ن\u{651}</rule><rule class=madda_obligatory_monfasel>\u{64E}ا\u{653}</rule>", false), "' i n:2 A:4");
+        assert_eq!(holds("ع\u{64E}<rule class=ghunnah>م\u{651}</rule>\u{64E}", false), "E a m:2 a");
+        // 18:5:6, 18:5:14: the waw and ya a tanween or noon merges into, with no written shaddah; 2:8:3 and
+        // 18:5:13, the words merged from, carry none (the tag opens on their vowel mark).
+        assert_eq!(holds("<rule class=idgham_ghunnah>و</rule>\u{64E}ل\u{64E}ا", false), "w:2 a l A:3");
+        assert_eq!(holds("<rule class=idgham_ghunnah>ي</rule>\u{64E}ق\u{64F}ول\u{64F}ون\u{64E}", false), "y:2 a q U:3 l U:3 n a");
+        assert_eq!(holds("م<rule class=idgham_ghunnah>\u{64E}ن</rule>", false), "m a");
+        assert_eq!(holds("إ<rule class=idgham_ghunnah>\u{650}ن</rule>", false), "' i");
+        // 2:27:5 iqlab, 105:4:1 a meem hidden before b.
+        assert_eq!(holds("م<rule class=iqlab>\u{650}ن\u{6E2}</rule>", false), "m i m:2");
+        assert_eq!(holds("ت\u{64E}ر\u{6E1}م\u{650}يه<rule class=ikhafa_shafawi>\u{650}م</rule>", false), "t a r m I:3 h i m:2");
+        // 18:50:6: waw al-jama'a before a word starting with a hamza is tagged muttasil and read munfasil; 2:5:1
+        // has its hamza in the word.
+        let sajadu = "ف\u{64E}س\u{64E}ج\u{64E}د<rule class=madda_obligatory_mottasel>\u{64F}و\u{653}</rule><rule class=slnt>ا\u{6E1}</rule>";
+        assert_eq!(holds(sajadu, false), "f a s a j a d U:4");
+        assert_eq!(phonemize(sajadu, false).madd.last(), Some(&MADD_MUTTASIL), "madd is untouched");
+        let ulaika = "أ\u{64F}<rule class=slnt>و\u{6E1}</rule>ل\u{64E}<rule class=madda_obligatory_mottasel>ـ\u{670}\u{653}</rule>ئ\u{650}ك\u{64E}";
+        assert_eq!(holds(ulaika, false), "' u l A:5 ' i k a");
+        // 19:1:1 and 20:1:1: three-unit letter names and the ya of 'ayn are lazim, two-unit names natural.
+        let kaf = "<rule class=madda_necessary>ك\u{653}</rule>هي<rule class=madda_necessary>ع\u{653}</rule><rule class=madda_necessary>ص\u{653}</rule>";
+        assert_eq!(holds(kaf, true), "k A:6 f h A:3 y A:3 E a y:6 n S A:6 d");
+        assert_eq!(holds("طه", true), "T A:3 h A:3");
+        // 1:7:2: a plain shaddah.
+        assert_eq!(holds("<rule class=ham_wasl>ٱ</rule>ل\u{651}\u{64E}ذ\u{650}ين\u{64E}", false), "l:1 a dh I:3 n a");
     }
 }

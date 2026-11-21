@@ -4,6 +4,7 @@ use anyhow::Result;
 use qv_text::reference::Reference;
 use qv_track::check::{edit_gains, word_scores};
 use qv_track::{Chain, align::viterbi};
+use rayon::prelude::*;
 use std::path::Path;
 
 const FLOOR: f32 = -12.0;
@@ -28,6 +29,18 @@ fn score(listener: &Listener, chain: &Chain, audio: &[f32], s: u16, a: u16) -> O
     }
     let gains = edit_gains(chain, &post.logp, from, to);
     Some((word_scores(chain, &post.logp, &spans, from, to, FLOOR), starts, gains))
+}
+
+/// Take `x` with samples `s0..s1` (a word) omitted, repeated, and replaced by the middle of `donor`.
+fn edits(x: &[f32], s0: usize, s1: usize, donor: Option<&[f32]>) -> (Vec<f32>, Vec<f32>, Option<Vec<f32>>) {
+    let omitted = x[..s0].iter().chain(&x[s1..]).copied().collect();
+    let repeated = x[..s1].iter().chain(&x[s0..s1]).chain(&x[s1..]).copied().collect();
+    let substituted = donor.map(|d| {
+        let n = (s1 - s0).min(d.len() / 2);
+        let mid = d.len() / 2 - n / 2;
+        x[..s0].iter().chain(&d[mid..mid + n]).chain(&x[s1..]).copied().collect()
+    });
+    (omitted, repeated, substituted)
 }
 
 /// Synthetic mistakes on held-out reciters (omitted, repeated, substituted word) to calibrate the
@@ -63,53 +76,70 @@ pub fn run(run_dir: &Path, reference: &Path, folders: &[String], cache: &Path, d
             manifest.push(format!(r#"{{"file":"{name}","kind":"{kind}","word":"{ws}:{wa}:{wp}"}}"#));
         }
     };
-    for folder in folders {
-        let mut donor: Option<Vec<f32>> = None;
-        let mut prev_key: Option<(u16, u16)> = None;
-        for &(s, a) in &ayahs {
-            let Ok(x) = fetch(&agent, cache, folder, s, a) else { continue };
-            let Some((scores, starts, gains)) = score(&listener, &chain, &x, s, a) else { continue };
-            clean.extend(scores.iter().map(|w| w.1));
-            clean_dup.extend(gains.iter().map(|g| g.1));
-            clean_skip.extend(gains.iter().map(|g| g.2));
-            clean_secs += x.len() as f32 / 16000.0;
-            if starts.len() < 4 {
-                continue;
+    // Clean takes, fetched in order (the cache on disk) and scored in parallel.
+    let takes: Vec<(usize, u16, u16, Vec<f32>)> =
+        (0..folders.len()).flat_map(|fi| ayahs.iter().map(move |&(s, a)| (fi, s, a))).filter_map(|(fi, s, a)| Some((fi, s, a, fetch(&agent, cache, &folders[fi], s, a).ok()?))).collect();
+    let scored: Vec<Option<Scored>> = takes.par_iter().map(|(_, s, a, x)| score(&listener, &chain, x, *s, *a)).collect();
+    // The donor of a substitution is the folder's previous edited take.
+    let mut jobs: Vec<(usize, u32, usize, usize, Option<usize>)> = Vec::new();
+    let mut donor: Option<usize> = None;
+    let mut prev_key: Option<(u16, u16)> = None;
+    for (i, (&(fi, s, a, ref x), sc)) in takes.iter().zip(&scored).enumerate() {
+        if i > 0 && takes[i - 1].0 != fi {
+            (donor, prev_key) = (None, None);
+        }
+        let Some((scores, starts, gains)) = sc else { continue };
+        clean.extend(scores.iter().map(|w| w.1));
+        clean_dup.extend(gains.iter().map(|g| g.1));
+        clean_skip.extend(gains.iter().map(|g| g.2));
+        clean_secs += x.len() as f32 / 16000.0;
+        if starts.len() < 4 {
+            continue;
+        }
+        // Edit the middle word: its sample range comes from our own alignment of the clean take.
+        let k = starts.len() / 2;
+        let (w, f0) = starts[k];
+        let f1 = starts[k + 1].1;
+        let (s0, s1) = (f0 * SAMPLES_PER_FRAME, (f1 * SAMPLES_PER_FRAME).min(x.len()));
+        if s1 <= s0 + 1600 {
+            continue;
+        }
+        if dump.is_some() {
+            let d = donor.map(|d| takes[d].3.as_slice());
+            let prev = d.filter(|_| prev_key == Some((s, a - 1)));
+            let (omitted, _, substituted) = edits(x, s0, s1, d);
+            save("omitted", &folders[fi], s, a, w, &omitted, &chain, prev);
+            save("clean", &folders[fi], s, a, w, x, &chain, prev);
+            if let Some(sub) = &substituted {
+                save("substituted", &folders[fi], s, a, w, sub, &chain, prev);
             }
-            // Edit the middle word: its sample range comes from our own alignment of the clean take.
-            let k = starts.len() / 2;
-            let (w, f0) = starts[k];
-            let f1 = starts[k + 1].1;
-            let (s0, s1) = (f0 * SAMPLES_PER_FRAME, (f1 * SAMPLES_PER_FRAME).min(x.len()));
-            if s1 <= s0 + 1600 {
-                continue;
-            }
-            let target = |sc: &[(u32, f32)]| sc.iter().filter(|(ww, _)| ww.abs_diff(w) <= 1).map(|p| p.1).fold(f32::INFINITY, f32::min);
-            let gain = |g: &[(u32, f32, f32)], dup: bool| g.iter().filter(|x| x.0.abs_diff(w) <= 1).map(|x| if dup { x.1 } else { x.2 }).fold(f32::NEG_INFINITY, f32::max);
-            let omitted: Vec<f32> = x[..s0].iter().chain(&x[s1..]).copied().collect();
-            let prev = donor.as_deref().filter(|_| prev_key == Some((s, a - 1)));
-            save("omitted", folder, s, a, w, &omitted, &chain, prev);
-            save("clean", folder, s, a, w, &x, &chain, prev);
-            if let Some((sc, _, g)) = score(&listener, &chain, &omitted, s, a) {
-                omit.push(target(&sc));
-                om_skip.push(gain(&g, false));
-            }
-            let repeated: Vec<f32> = x[..s1].iter().chain(&x[s0..s1]).chain(&x[s1..]).copied().collect();
-            if let Some((sc, _, g)) = score(&listener, &chain, &repeated, s, a) {
-                repeat.push(target(&sc));
-                rep_dup.push(gain(&g, true));
-            }
-            if let Some(d) = &donor {
-                let n = (s1 - s0).min(d.len() / 2);
-                let mid = d.len() / 2 - n / 2;
-                let substituted: Vec<f32> = x[..s0].iter().chain(&d[mid..mid + n]).chain(&x[s1..]).copied().collect();
-                save("substituted", folder, s, a, w, &substituted, &chain, prev);
-                if let Some((sc, _, _)) = score(&listener, &chain, &substituted, s, a) {
-                    subst.push(target(&sc));
-                }
-            }
-            donor = Some(x);
-            prev_key = Some((s, a));
+        }
+        jobs.push((i, w, s0, s1, donor));
+        donor = Some(i);
+        prev_key = Some((s, a));
+    }
+    let edited: Vec<(Option<Scored>, Option<Scored>, Option<Scored>)> = jobs
+        .par_iter()
+        .map(|&(i, _, s0, s1, d)| {
+            let (_, s, a, x) = &takes[i];
+            let (omitted, repeated, substituted) = edits(x, s0, s1, d.map(|d| takes[d].3.as_slice()));
+            let score = |audio: &[f32]| score(&listener, &chain, audio, *s, *a);
+            (score(&omitted), score(&repeated), substituted.and_then(|x| score(&x)))
+        })
+        .collect();
+    for (&(_, w, ..), (om, rep, sub)) in jobs.iter().zip(edited) {
+        let target = |sc: &[(u32, f32)]| sc.iter().filter(|(ww, _)| ww.abs_diff(w) <= 1).map(|p| p.1).fold(f32::INFINITY, f32::min);
+        let gain = |g: &[(u32, f32, f32)], dup: bool| g.iter().filter(|x| x.0.abs_diff(w) <= 1).map(|x| if dup { x.1 } else { x.2 }).fold(f32::NEG_INFINITY, f32::max);
+        if let Some((sc, _, g)) = om {
+            omit.push(target(&sc));
+            om_skip.push(gain(&g, false));
+        }
+        if let Some((sc, _, g)) = rep {
+            repeat.push(target(&sc));
+            rep_dup.push(gain(&g, true));
+        }
+        if let Some((sc, _, _)) = sub {
+            subst.push(target(&sc));
         }
     }
     if let Some(d) = dump {

@@ -1,4 +1,5 @@
 mod amateur;
+mod average;
 mod bench;
 mod slides;
 mod checkcmd;
@@ -10,10 +11,13 @@ mod errbench;
 mod eval;
 mod feedback;
 mod follow;
+mod hold;
 mod infer;
 mod inspect;
 mod listen;
+mod mic;
 mod prep;
+mod replaylog;
 mod survey;
 mod train;
 
@@ -29,6 +33,7 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
+#[allow(clippy::large_enum_variant)]
 enum Cmd {
     /// Build the phonemized reference from a Content Sync quran_core snapshot.
     Ref {
@@ -89,12 +94,17 @@ enum Cmd {
         /// Also show uncalibrated checks: wrong haraka, repeated word, madd consistency.
         #[arg(long)]
         experimental: bool,
-        /// With --file: feed the audio as fast as it is processed (evaluation).
+        /// With --file: feed the audio as fast as it is processed (evaluation; the display lead follows
+        /// the wait a real-time feed would have had).
         #[arg(long)]
         fast: bool,
         /// Keep the input audio (16 kHz WAV, rewritten every few seconds) for replaying with --file.
         #[arg(long)]
         save: Option<PathBuf>,
+        /// What is kept between sessions with QV_X_CAL or QV_X_TEMPO: the blank offset per model and device, the
+        /// reader's tempo (numbers only).
+        #[arg(long, default_value = "listen-state.json")]
+        state: PathBuf,
     },
     /// Score the pointer against word timestamps (zaibihassan JSON format).
     EvalPointer {
@@ -191,28 +201,8 @@ enum Cmd {
         #[arg(long)]
         dump: Option<PathBuf>,
     },
-    /// Pointer benchmark on amateur phone recordings: readings strung from a held-out tlog shard.
-    BenchAmateur {
-        #[arg(long, default_value = "runs/v3")]
-        run: PathBuf,
-        #[arg(long, default_value = "data/ref.json")]
-        reference: PathBuf,
-        #[arg(long, default_value = "data/tlog/clean-00068.parquet")]
-        parquet: PathBuf,
-        #[arg(long, default_value_t = 40)]
-        count: usize,
-        /// Single clips (one user each, cold start) instead of four-ayah readings.
-        #[arg(long)]
-        single: bool,
-        #[arg(long)]
-        out: Option<PathBuf>,
-        /// Simulate quran.com's visible-page prior (the reader has the current page open).
-        #[arg(long)]
-        visible: bool,
-        /// Also write each reading's WAV and truth JSON here (to score other systems).
-        #[arg(long)]
-        dump: Option<PathBuf>,
-    },
+    /// Pointer benchmark on amateur phone recordings: readings strung from held-out tlog shards.
+    BenchAmateur(amateur::AmateurArgs),
     /// Sliding into a look-alike ayah: stitched recordings, followed / flagged / false flags.
     BenchSlides {
         #[arg(long, default_value = "runs/v5")]
@@ -300,8 +290,16 @@ enum Cmd {
     /// Word-level following through phrase and ayah tracebacks, skips, and noise/mumble/dropout
     /// stretches (auto-drift), for the tracker, the displayed pointer and Tilawa.
     BenchDrift(drift::DriftArgs),
+    /// Where the pointer is through held sounds, short letters, word ends and stops (DESIGN §34): the tracker, its
+    /// messages, today's follower and the tajweed-timed plan against an aligned truth and a frozen class table.
+    BenchHold(hold::HoldArgs),
+    /// A saved session's messages (`qv listen`'s log) through today's follower and the display follower (DESIGN §35):
+    /// forward excursions, flips and moves back a minute.
+    ReplayLog(replaylog::ReplayLogArgs),
     /// Train the CTC model.
     Train(train::TrainArgs),
+    /// Average checkpoints' weights into one model.
+    Average(average::AverageArgs),
 }
 
 /// All word records from api.quran.com (public, no credentials), chapter by chapter.
@@ -351,8 +349,11 @@ fn main() -> Result<()> {
         }
         Cmd::Inspect { path } => inspect::run(&path)?,
         Cmd::Train(a) => train::run(a)?,
+        Cmd::Average(a) => average::run(a)?,
         Cmd::Enroll(a) => enroll::run(a)?,
         Cmd::BenchDrift(a) => drift::run(a)?,
+        Cmd::BenchHold(a) => hold::run(a)?,
+        Cmd::ReplayLog(a) => replaylog::run(a)?,
         Cmd::PrepDir { dir, reciter, out, reference } => {
             let r = qv_text::reference::Reference::load(&reference)?;
             let n = prep::ayah_dir(&dir, &reciter, &out, &r, 40.0)?;
@@ -368,7 +369,7 @@ fn main() -> Result<()> {
         Cmd::BenchScore { scenarios, timelines, locked, reference } => bench::score_external(&scenarios, &timelines, &locked, &reference)?,
         Cmd::MaddSurvey { dirs, run, reference, per } => survey::madd(&run, &reference, &dirs, per)?,
         Cmd::BenchSlides { run, reference, folder, cache, count } => slides::run(&run, &reference, &folder, &cache, count)?,
-        Cmd::BenchAmateur { run, reference, parquet, count, single, out, visible, dump } => bench::amateur(&run, &reference, &parquet, count, single, out.as_ref(), visible, dump.as_ref())?,
+        Cmd::BenchAmateur(a) => amateur::run(a)?,
         Cmd::Bench { run, reference, folders, cache, out, visible, dump } => bench::run(&run, &reference, &folders, &cache, out.as_ref(), visible, dump.as_ref())?,
         Cmd::FetchSite { folders, count, out_dir, reference } => {
             let r = qv_text::reference::Reference::load(&reference)?;
@@ -393,7 +394,7 @@ fn main() -> Result<()> {
         Cmd::EvalPer { feats, run, reference, limit, chunk, checkpoint } => train::eval_dir(&run, &reference, &feats, limit, chunk, checkpoint.as_deref())?,
         Cmd::Check { audio, span, run, reference } => checkcmd::run(&run, &reference, &audio, &span)?,
         Cmd::EvalPointer { audio, timing, run, reference, lead, visible, onset, jump_speech, kappa, timeline } => eval::pointer(&run, &reference, &audio, &timing, qv_track::Options { lead_secs: lead, jump_onset: onset, jump_speech, kappa, ..Default::default() }, visible, timeline.as_deref())?,
-        Cmd::Listen { run, reference, port, file, experimental, fast, save } => listen::run(&run, &reference, port, file.as_deref(), experimental, fast, save.as_deref())?,
+        Cmd::Listen { run, reference, port, file, experimental, fast, save, state } => listen::run(&run, &reference, port, file.as_deref(), experimental, fast, save.as_deref(), &state)?,
         Cmd::Follow { audio, run, reference, greedy, kappa, eps } => follow::run(&run, &reference, &audio, greedy, qv_track::Options { kappa, eps_ins: eps, ..Default::default() })?,
         Cmd::Prep { reference, out_dir, max_secs, text_col, reciter_col, labels, shards } => {
             let r = qv_text::reference::Reference::load(&reference)?;

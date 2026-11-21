@@ -27,7 +27,7 @@ pub fn run(path: &Path) -> Result<()> {
     }
     for (k, m) in counts {
         let mut v: Vec<_> = m.into_iter().collect();
-        v.sort_by(|a, b| b.1.cmp(&a.1));
+        v.sort_by_key(|x| std::cmp::Reverse(x.1));
         println!("{k}: {:?}", &v[..v.len().min(12)]);
     }
     Ok(())

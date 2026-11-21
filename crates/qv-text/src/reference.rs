@@ -16,6 +16,9 @@ pub struct Word {
     pub letters: Vec<u16>,
     #[serde(default)]
     pub madd: Vec<u8>,
+    /// Timing kind per connected unit (`phonemize::HOLD_*`); empty in a reference built before it.
+    #[serde(default)]
+    pub hold: Vec<u8>,
     pub pause: Vec<u8>,
     pub start: Vec<u8>,
 }
@@ -85,7 +88,7 @@ impl Reference {
         let mut reference = Reference::default();
         for (s, a, p, tajweed, imlaei) in words {
             let key = format!("{s}:{a}");
-            let WordUnits { connected, letters, madd, pause, start } = phonemize(&tajweed, is_muqattaat_key(&key, p as u32));
+            let WordUnits { connected, letters, madd, hold, pause, start } = phonemize(&tajweed, is_muqattaat_key(&key, p as u32));
             if reference.verses.last().is_none_or(|v| (v.surah, v.ayah) != (s, a)) {
                 reference.verses.push(Verse {
                     surah: s,
@@ -95,7 +98,7 @@ impl Reference {
                 });
             }
             reference.verses.last_mut().unwrap().word_count += 1;
-            reference.words.push(Word { surah: s, ayah: a, pos: p, text: strip_tags(&tajweed), imlaei, connected, letters, madd, pause, start });
+            reference.words.push(Word { surah: s, ayah: a, pos: p, text: strip_tags(&tajweed), imlaei, connected, letters, madd, hold, pause, start });
         }
         anyhow::ensure!(reference.verses.len() == 6236, "expected 6236 verses, got {}", reference.verses.len());
         Ok(reference)

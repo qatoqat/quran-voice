@@ -107,7 +107,12 @@ impl App {
             if self.settings.borrow().auto_scroll && msg.state != "Searching" {
                 self.keep_on_screen(&msg.loc)?;
             }
+            // The last word of ṣadaqa-llāhu-l-ʿaẓīm (0:3) or of its form with al-ʿaliyy (0:4).
+            let closed = msg.state == "Locked" && matches!(msg.loc.as_str(), "0:3:3" | "0:4:4");
             self.view.borrow_mut().on_pointer(msg, now)?;
+            if closed && self.settings.borrow().stop_on_closing && self.bar.borrow().active() {
+                self.pause();
+            }
         }
         self.page.borrow_mut().on_message(&v)
     }
@@ -166,15 +171,19 @@ impl App {
         }
     }
 
+    fn pause(&self) {
+        let mut bar = self.bar.borrow_mut();
+        bar.close_mic();
+        bar.status = Status::Paused;
+        bar.draw();
+        drop(bar);
+        self.send(serde_json::json!({ "cmd": "pause" }));
+    }
+
     /// Listen / Pause.
     fn toggle(app: &Rc<App>) -> Res {
         if app.bar.borrow().active() {
-            let mut bar = app.bar.borrow_mut();
-            bar.close_mic();
-            bar.status = Status::Paused;
-            bar.draw();
-            drop(bar);
-            app.send(serde_json::json!({ "cmd": "pause" }));
+            app.pause();
             return Ok(());
         }
         let engine = app.bar.borrow().engine();

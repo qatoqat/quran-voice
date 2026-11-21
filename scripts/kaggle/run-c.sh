@@ -3,7 +3,8 @@
 # plateau that from-scratch CUDA runs never left, DESIGN §16) on professional recitation plus as much
 # Tarteel user audio (deepdml/tlog-clean-sf16k, fetched here from Hugging Face) as the disk holds, with
 # room/mic augmentation, level matching and Fable's strict filter (loss <= 2.5/unit, 0.10-0.35 s/unit).
-# tlog shard 00068 (surahs 81-83) is never trained on: it is the validation set, as at home.
+# The amateur bench's held-out tlog shards (00021/00041/00050/00061/00068/00072) are never trained on;
+# 00068 (surahs 81-83) is the validation set, as at home.
 # Inputs (private dataset): quran-voice-src.tar.gz, ref.json (QF-derived: keep private), v5/{model.bpk,
 # config.json,norm.json}. Outputs: /kaggle/working/runs/c (checkpoints, log), /kaggle/working/run-c.txt.
 # Usage in the kernel: bash run-c.sh /kaggle/input/<dataset>   (TLOG_SHARDS, PRO_SHARDS, HOURS override)
@@ -33,9 +34,9 @@ curl -s "https://huggingface.co/api/datasets/tarteel-ai/everyayah/tree/main/data
 import json,sys; [print(x['path']) for x in json.load(sys.stdin) if '/train-' in x['path']]" > $TMP/pro.txt
 PRO_SHARDS=${PRO_SHARDS:-16}; TLOG_SHARDS=${TLOG_SHARDS:-28}
 seq 0 $(( $(wc -l < $TMP/pro.txt) / PRO_SHARDS )) $(( $(wc -l < $TMP/pro.txt) - 1 )) | head -$PRO_SHARDS | xargs -P 4 -I{} bash -c 'pro {}'
-# tlog: shards spread over the 80, never 00068.
+# tlog: shards spread over the 80, never the held-out ones.
 python3 -c "
-n=$TLOG_SHARDS; s=sorted({round(i*79/n) for i in range(n)} - {68}); print(' '.join(map(str,s)))" | tr ' ' '\n' | xargs -P 4 -I{} bash -c 'tlog {} $TMP/feats-tlog'
+n=$TLOG_SHARDS; s=sorted({round(i*79/n) for i in range(n)} - {21, 41, 50, 61, 68, 72}); print(' '.join(map(str,s)))" | tr ' ' '\n' | xargs -P 4 -I{} bash -c 'tlog {} $TMP/feats-tlog'
 tlog 68 $TMP/feats-dev
 sed -i 's/"reciter":"tlog"/"reciter":"tlogdev"/g' $TMP/feats-dev/*.json
 echo "features: $(du -sh $TMP/feats-pro | cut -f1) pro, $(du -sh $TMP/feats-tlog | cut -f1) tlog, $(du -sh $TMP/feats-dev | cut -f1) dev"; df -h /tmp | tail -1

@@ -293,6 +293,10 @@ impl View {
                 }
                 self.follower.set_end(Some(self.ayah_end(i, &m.loc)));
                 self.pins[self.cur].root.set_attribute("data-state", &m.state)?;
+                // Paused at the ayah's end: faded out until the reader goes on (then a respawn there).
+                if self.follower.parked() {
+                    self.pins[self.cur].root.class_list().add_1("qv-off")?;
+                }
             }
         }
         self.msg = Some(m);
@@ -412,7 +416,13 @@ impl View {
         let Some(m) = &self.msg else { return };
         let mut parts = m.loc.split(':');
         let (s, a, w) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
-        let place = if s == "0" { format!("isti'adha · word {w}") } else { format!("{s}:{a} · word {w}") };
+        // Surah 0: the listener's formulas outside the mushaf.
+        let formula = match a {
+            "1" => "isti'adha",
+            "2" => "basmala",
+            _ => "ṣadaqa-llāhu-l-ʿaẓīm",
+        };
+        let place = if s == "0" { format!("{formula} · word {w}") } else { format!("{s}:{a} · word {w}") };
         let letter = if m.letters > 0 { format!(" · letter {}/{}", (m.letter + 1).min(m.letters), m.letters) } else { String::new() };
         let off = if self.index.contains_key(&m.loc) { "" } else { " · not on page" };
         let lat = if m.lat > 0.0 { format!(" · lat {} ms", (m.lat * 1000.0).round()) } else { String::new() };

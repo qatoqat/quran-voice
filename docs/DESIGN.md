@@ -20,7 +20,7 @@ Numbers marked *(measured)* were measured on this machine or read from the data;
 | Labels | **Restart training after four phonemizer fixes** (§3.2). They corrupt the target tail of 14.5 % of ayahs and the most frequent word in the Quran. Shards need relabelling only, not re-extraction. |
 | Tracker | One HMM forward filter over the **whole Quran** (≈5·10⁵ states, dense). Drift, traceback, far relocation and repeated-passage ambiguity are all the same recurrence. ≈75 M flops/s. No n-gram index, no separate acquisition code. |
 | Tariq | Units stay tariq-neutral; ~12 variant sites become alternatives in the reference. Detection is a log-likelihood ratio, dominated by the munfasil/tabi'i duration ratio. |
-| Delivery | First a native `qv listen` + localhost WebSocket + content script (today). Then WASM in an MV3 offscreen document. |
+| Delivery | First a native `qv listen` + localhost WebSocket + content script (today). Then WASM in an MV3 offscreen document. Since 20 Nov the main front end is quran-eg (native reader, a WebSocket client of `qv listen`); the extension is paused. |
 | Non-professional voices | `deepdml/tlog-clean-sf16k` (ungated mirror of tlog clean, 392,927 clips) with loss-based filtering, plus `RetaSy/quranic_audio_dataset`. Feature-domain VTLP now, because EveryAyah is all adult men. |
 
 Decisions for the user are in §11.
@@ -1542,3 +1542,1213 @@ while the reader moves through the restarted phrase (the old rule reset its 10-f
 target word advanced). bench-drift relocation 1.1 → 0.9 s (display 1.6 → 1.4 s), word 87.2 → 87.4%;
 Abdal 96.03 → 96.06 (jumps 4); scenario bench 93.9 both; amateur 45.7 → 45.4, wrong-locked 31.8 → 32.5.
 Tonight's total on phrase restarts: 1.6 → 0.9 s (Tilawa 0.5 s).
+
+## 27. The basmala waits; a reading can end with ṣadaqa-llāhu-l-ʿaẓīm *(20 Nov, ~02:00)*
+
+The user's live test in quran-eg (runs/personal: v5 adapted to their voice; al-Mulk 1–30 into al-Qalam,
+Locked for 789 of 897 updates): "works great, 90+%". Two requests came with it.
+
+**The basmala.** The chain has one basmala, al-Fatiha's 1:1, so a reader opening al-Mulk with it saw the
+pointer jump to al-Fatiha, and then lock 1:2 for 1.3 s, because half the flow leaving the basmala went to
+1:2. Now the basmala is reported as 1:1 only where al-Fatiha's basmala is on screen, elsewhere as **0:2**
+(surah 0: said, not on the page), which the front ends treat like the isti'adha: the pointer waits until
+the surah starts. The flow leaving it goes to 1:2 (0.5 with al-Fatiha on screen, else 0.1 when the page
+gives other targets), to the ayah starts on screen and the start of the surah after one just finished
+(0.3 / 0.6, shared), and to every surah's start (the rest); before, 0.5 to 1:2 and 0.5 spread evenly.
+After a pause on a surah's last word, the onset jump may land on the basmala (0.1 of the jump mass).
+This is tracker work,
+not training: the model hears the basmala well (it is 1:1 in every reciter's data); which of ~113 places
+it belongs to depends on the page and on what was read before, which only the tracker knows.
+
+**Closing.** صَدَقَ ٱللَّهُ ٱلۡعَظِيمُ (3:95's first two words and 2:255's last) and the longer form with
+ٱلۡعَلِيُّ are surah 0 ayahs **3** and **4**: §5.2's side chain, built like the isti'adha (no flow into
+them from the verse before; excluded from look-alike runs) but with no prior: only the onset jump after a
+pause on an ayah's last word lands on them (0.03 of the jump mass each). Offered at every onset, or while
+searching, they cost the next ayah's start some confidence and pulled cold-start searches towards the
+chain's end. Locked on their last word, quran-eg (Settings › Voice, "Stop listening at …", on by
+default) and the extension (panel, on by default) stop listening. Reading 3:95 or 33:22, where
+صَدَقَ ٱللَّهُ is inside the ayah, never reaches them (unit test).
+
+Guards (v5, against the committed tracker): Abdal 96.06 / 99.30 / 4 jumps, scenario bench 93.9% / 97%
+within 5 s / 1.5 s with the page (91.9% / 45% / 6.6 s without), amateur 45.4 / 32.5, drift bench word
+87.4% / relocation 0.9 s, and the five replays of the user's sessions: all identical.
+
+**Takbir between the last surahs** (the user: some readers say لَآ إِلَٰهَ إِلَّا ٱللَّهُ وَٱللَّهُ أَكۡبَرُ
+after each surah from ad-Duha to an-Nas, before the next basmala; the Makkan practice, al-Bazzi's from
+Ibn Kathir, also read with Hafs by the Tayyibah). Surah 0 ayahs **5** (ٱللَّهُ أَكۡبَرُ), **6** (with the
+tahlil) and **7** (with the tahlil and وَلِلَّهِ ٱلۡحَمۡدُ), built from 37:35, 2:19, 40:10, 2:115 and 1:2,
+no prior. From the end of each surah from al-Layl to an-Nas (both opinions on where it starts; after
+an-Nas too), 0.25 of the flow goes into them (said right after the surah), and after a pause there the
+onset jump may land on them (0.05 each); their end leads 0.8 to the basmala and 0.2 straight to the
+surah after the one just finished. Unit tests: after 93:11, each form (with and without a pause), then
+the basmala, then 94: the pointer waits through both and locks 94, never al-Fatiha; 93 read straight
+into 94 still locks 94.
+
+**Pointing at a surah's basmala line** (the user's next idea) is deferred until after the accuracy work:
+with one surah start on screen it is that line; with several (juz 'Amma pages) the one after the surah
+just finished, else wait. 27:30's basmala is ordinary ayah text and never a surah's. It needs the
+basmala lines' positions from both front ends.
+
+**Fading at ayah ends** (the user's request; experimental, on by default in both front ends): the
+follower (`qv-motion`, and quran-eg's copy) parks the pointer when the reader pauses in an ayah's last
+word, and the view fades it out; the next update outside that word (the next ayah, a step back,
+another ayah) respawns it there, fading in, instead of gliding over the ayah's end mark.
+
+## 28. Prep was resampler-bound; train where the GPU is *(20 Nov, ~03:00)*
+
+Run C stalled on Colab in its data stage: after 37 min, four of 16 professional shards were a fifth done
+(≈ 20× real time on the T4 machine's 2 vCPUs, so > 12 h for the data, with the GPU idle and Colab
+offering to "change to a standard runtime"). The run was stopped and its runtime released. The time
+went to the resampler: every output sample evaluated its windowed-sinc kernel afresh (an f64 sin and cos
+per tap; with the 5.9 kHz band limit 66 taps at 16 kHz input, 180–196 at 44.1/48 kHz). The kernel is now
+tabulated per phase (rate ratio p/q in lowest terms, p ≤ 4096; 160 phases for 44.1 kHz, one for 16 and
+48 kHz) and each output is an 8-lane f32 dot product; the live `Stream16k` uses the same table. One tlog
+shard (8.1 h of audio): 501 → 10.5 CPU-s (≈ 2,800× real time per core); a RetaSy shard (44.1/48 kHz):
+72 → 1.5 CPU-s. Same index; 99.95% of feature values bit-identical, the rest one f16 step (≤ 0.016 on a
+−16…7 log scale), so the existing feature shards stay valid.
+
+Prepping locally and uploading does not fit (run C's ~24 GB of features against 9.7 GB free on Drive),
+and Colab now preps its own download in minutes. The source change travels as `upload/src.patch`
+(a `git diff` applied after unpacking the bundle, part of the build's cache key), and `run-c.sh build`
+compiles the CUDA binary on a CPU runtime, so no GPU time goes to the 40-minute build.
+
+**Averaging rescues a peak-lr checkpoint** (20 Nov, ~03:20). Fable's review of the next GPU run (v7a/v8a
+were stopped at step 3000 still at peak lr; tlog-dev mean PER is dominated by a hopeless tail, so judge the
+"head", the share of clips with PER ≤ 30%: v5 18.3%, v6b-avg 24.3%, v8a-3000 16.3%) led to `qv average`
+(mean of every parameter over checkpoints). v8a averaged over steps 1000/2000/3000: tlog-dev PER 62.53%,
+head **23.8%**; amateur bench 47.7% ayah-correct / 35.2% wrong-locked / 79% within 5 s / 2 missed
+(v5: 45.4 / 32.5 / 68% / 3), single clips 39.2% / 14.8% / 50 of 120 missed (v5: 38.2 / 12.9 / 53). More
+found, more wrong locks, and within the noise of 19 readings (> 50% would be outside it): not adopted.
+The head moved more than the bench, so the bench stays the judge. Run C now uses every tlog shard, anneals
+by the clock (`--anneal-hours`, summed over resumes) and gates at step 3000 on the head (stop below 16%).
+
+## 29. CPU training was serial-bound in the backend *(20 Nov, ~04:30)*
+
+With no GPU (Colab's free T4 hit its usage limit after the CUDA build; Kaggle cannot be verified), CPU
+speed matters. A training run used ~3.3 of 12 threads: `perf` (software clock; `perf_event_paranoid` 2
+allows only processes perf starts) showed the main thread busy 84%, the 12 rayon workers 10–20%. Of the
+main thread: 39% dropout masks (burn-flex's `float_random` → `TensorData::random`: StdRng/ChaCha one
+element at a time, a new sampler per element), 40% element-wise kernels (the in-place SIMD kernels go
+parallel only above 4 M elements; our activations are 0.3–1.3 M), 7% GEMM (already the `gemm` crate).
+`vendor/burn-flex` (MIT/Apache, `[patch.crates-io]`) changes: parallel random fills (16K chunks, each its
+own seeded generator), the in-place kernels' threshold 4 M → 64K, and the generic unary/scalar/binary
+loops on rayon above 64K (`src/par.rs`). Training step 1.35 → 1.09 s (43× → 53× real time, 2.5 → 3.7
+cores; measured beside another run, so noisy). `crates/qv-model/tests/flex_patch.rs` checks the parallel
+loops against plain arithmetic and the Bernoulli rate. The main thread is still the limit (broadcast
+`zip_map`, small GEMMs, op dispatch). Alternatives (candle: same `gemm`, no CTC; dfdx unmaintained;
+luminal training experimental; tch-rs not Rust; a handcrafted trainer: weeks, perhaps 3–6×) do not beat
+patching where the profile points, while the GPU is 20–50× this CPU when available. Burn's JIT CPU backend
+(cubecl-cpu over LLVM 23, op fusion; `--features cpu`, `--device cpu`, built into target/cpujit with a
+45 MB LLVM bundle from tracel-ai/tracel-llvm) trains correctly but at 6.2–6.7 s/step (9–10× real time):
+6× slower than the patched flex backend. Not used.
+
+**The listener's runtime is the tracker, not the model.** A perf profile of a 36 s replay (one thread):
+`Tracker::push` 70% (~210 ms per second of audio), `Chain::slide_edges` 7% (startup), the model's GEMMs
+~8%. Hence the hand-optimised tracker pass and the hand-written streaming model (runtime-fast workflow).
+
+## 30. The hand-written model on every runtime path *(20 Nov, ~14:00)*
+
+`qv_model::FastStream` runs `Model::forward_stream` op for op on weights packed once (`Model::fast`):
+2.9 ms per 320 ms chunk against Burn's 8.3 ms, the same sums in Burn's order (on x86-64 at chunk ≥ 8 the
+log-probs are Burn's bit for bit but for an ulp in about 1% of them). `qv listen`, `qv-engine` (browser)
+and `Listener::run` (every offline bench) step it; Burn only decodes the weights, from the whole file read
+once (a record loaded from the path reads each tensor on first use, so a checkpoint rewritten by training
+would have reached Burn's model but not the packed copy). `QV_BLOCK=1` restores the block path (Burn's
+masked forward over 32-frame blocks): its v5 guards and the full bench, amateur, drift, errbench and
+slides output equal the previous binary's byte for byte. Benches run their recordings in parallel, output
+identical for any thread count. bench-amateur: 3.2 s against 4.4 s (all threads), 9 s against 13.5 s
+(one thread). The browser engine runs at about 0.04× real time in V8 (0.23× before, with the old tracker).
+
+The block path was never the streaming model: each 32-frame block recomputes its 64 frames of context in
+a window that starts there, so the earliest context frames lose their own left context. Burn's masked
+forward over a whole recording matches `FastStream` (mean Σ|Δp| per frame ≤ 1e-4 and the same argmax in
+every frame, on three recordings), while the block path differs from both by 0.05–0.12 per frame on
+average and picks another argmax in 2–5% of frames. The v5 guards on the two paths:
+
+| v5 | block (QV_BLOCK=1) | streaming (default) |
+|---|---|---|
+| Abdal exact / ±1 / behind / jumps | 96.06 / 99.30 / 1.02 / 4 | 95.57 / 99.24 / 1.52 / 3 |
+| bench ayah-correct / wrong-locked / within 5 s | 93.9 / 5.0 / 97% | 93.2 / 5.9 / 91% |
+| amateur ayah-correct / wrong-locked (19 readings) | 45.4 / 32.5 | 40.8 / 37.2 |
+| drift tracker word / ±1 / relocation median | 87.4 / 95.8 / 0.9 s | 86.3 / 95.3 / 1.5 s |
+
+Offline numbers are still not live numbers: `fbank` matches the whole recording's level where `qv listen`
+keeps a running 10 s level, `run` also computes the last frames live would wait for (the last partial
+chunk padded with the quietest row), and offline trackers run without the display lead. Forced-alignment
+fixtures stay on the block path whatever QV_BLOCK says (bench-drift's aligner, bench-slides' cuts):
+streaming alignments moved 43 of 1095 drift word starts, by up to 8.2 s. The moves over 5 s (2:14, 2:17,
+2:19, 36:14) and those in 18:2 are Ayman Sowaid repeating a phrase inside the ayah, where which repeat
+a word aligns to flips on small differences: those clips' word times are unreliable on either path.
+
+**Live lead.** `qv listen` leads the display by the measured latency plus the ~80 ms CTC spike delay,
+as the browser engine does (the code had left the delay out). The faster model cut the measured latency
+from ~0.145 s to ~0.068 s; without the delay the lead would have been zero phones below 14.7 units/s
+(these sessions read at 5–7.5). With it the lead is ~0.148 s, near the old binary's, and real-time
+replays of the five user sessions agree with the old binary on the word at the same audio time 609 times
+in 617 (579 in 600 without it). `--fast` now leads by the wait a real-time feed would have had
+(deterministic, `lat` ≈ 0.058 s): it agrees with real time on the word 595 times in 602, where it used
+to keep the initial 0.2 s lead (515 in 582).
+
+## 31. An amateur bench that can rank models *(20 Nov, ~15:00)*
+
+Nineteen readings from one shard could not rank models: v8a-avg's 47.7 against v5's 45.4 (§28) was a
+few readings' worth. Five more held-out tlog shards (the user's choice) make two sets. **Test** (00021,
+00041, 00061, 00072: surahs 9/20/21, 3/40, 77/78, 88/89) ranks models; **dev** (00050, surah 56, and
+00068) is where options and thresholds are tuned, so tuning cannot flatter the ranking. 00068 is dev
+because choices have been made on it: it is the first amateur bench, run C's validation shard (the
+step-1000 PER guard, the step-3000 head gate) and the head score v8b's starting point was picked by. The
+training scripts' shard formula skips all six files (scripts/colab/run-c.sh, scripts/kaggle/run-c.sh,
+scripts/prep-run-c.sh).
+
+A shard is not a set of recordings, though: users upload one recording under many ayahs (one 11 s
+recording in 00068 is filed 32 times, under 31 ayahs of 81:7–83:16), and at most one of its labels is
+right. `readings` therefore tells clips apart by a hash of their bytes. Audio filed under more than one
+ayah of its shard is no clip (577 of the six shards' 28,126 rows of 1.5–20 s), and a recording filed
+twice under its ayah is one clip (17 more), so no reading and no two draws of a run share a recording.
+A draw that lands on such a row takes the ayah's next usable clip, so every other choice stays: the
+default bench (00068, draw 1) changed in 2 of its 19 readings, 82:7–10 and 82:9–12, whose 82:10 and
+82:11 were recordings also filed under 82:9 and 82:10 (v5 on the block path: 45.4 / 32.5 → 44.0 / 33.0
+ayah-correct / wrong-locked; the 17 others score as before; streaming: 39.9 / 37.2). Audio also recurs
+across shards, which one shard cannot show: 55 of the 27,532 usable held-out clips recur, feature for
+feature, in the 27 local training shards (data/feats-c/tlog), each filed there under another ayah, so
+they cannot teach a model the bench's answer. Test ×3 uses two of them (2 of 312 readings, both in
+00021; v8b trained on both copies), dev ×3 three. Finding them all needs the 80 shards hashed.
+
+`qv bench-amateur --set test` (or `--set dev`, or `--parquet a,b,…`) takes up to `--count` ayah runs
+per shard, and `--draws N` reads each run N times. Draw 1 is the default bench; each later draw picks
+with another seed, skipping clips an earlier draw of the run took while the ayah has others, over the
+same noise floor: draws differ only in the users. With three draws the test set is 104 runs and 312
+readings (00021 and 00041: 40 runs each, capped by `--count 40`; 00061: 11; 00072: 13) and dev is 49
+runs, 147 readings (00050: 30; 00068: 19); the test set takes ~70 s on all threads and 1.4 GB (one
+shard's audio at a time).
+
+`--tsv` writes a row per reading (shard, run, first ayah, draw, frames, correct and wrong-locked
+frames, unambiguous frames and correct, relocation latencies, missed, fingerprint, clip names). The
+fingerprint hashes the reading's samples and truth: the noise between the clips comes from draw 1's
+generator after it has chosen every run, so a reading of the same name under another `--count` is other
+audio. `scripts/bench-compare.py A.tsv B.tsv` pairs the readings both files name and stops, listing them,
+if any differ in fingerprint or clips; otherwise it reports frame-weighted ayah-correct and wrong-locked
+for A, B and B−A, overall and per shard, with 95% intervals from a cluster bootstrap (10,000 resamples,
+fixed seed) of each shard's ayah runs, a run's draws together since they share its ayahs. One file alone
+gets its own intervals. v5 on test ×3:
+
+| v5, test ×3 | ayah-correct | wrong-locked |
+|---|---|---|
+| streaming, page prior | 49.7 [46.8, 52.5] | 29.8 [27.5, 32.1] |
+| without the page prior, B−A | −5.8 [−6.9, −4.9] | −0.5 [−1.5, +0.4] |
+| block path (`QV_BLOCK=1`), B−A | +2.9 [+1.9, +3.9] | −2.1 [−3.1, −1.1] |
+
+One model's interval is ±2.9 pt (its three draws, three samples of speakers for the same runs, give
+50.2, 45.4 and 53.3), but a paired difference is known to about ±1 pt, because the same readings are hard
+for every model. The block path's lead on amateurs (4.6 pt on 00068's 19 readings, §30) is real and
+smaller: 2.9 pt, with all four shards pointing the same way. A model ranks above another when B−A on
+test excludes 0; whatever is tuned is tuned on dev.
+
+## 32. First find: the reader's page, young locks, the letter shown ahead *(20–21 Nov; built, off: its gate failed)*
+
+The user: "a bit delay, few lines to track location". The page prior (§21.3) only steers where jumps land while the
+mass stays spread over the whole Quran, so the idea was to start a search on the page the reader has open. Built,
+reviewed, fixed and measured again; every part is behind a knob that stays off.
+
+**What is built.**
+- **Whose page.** `Tracker::set_page(words, by_reader)`; `set_visible` is `set_page(.., false)`: a page of unknown
+  origin, or one the pointer itself opened, stays a landing prior only (after a wrong lock, quran-eg's own
+  navigation opens the wrong page). quran-eg (`voice/visible.rs`) adds `"by":"reader"` to the words on screen
+  unless they are the ones the pointer's last scroll or navigation put there; a navigation is the pointer's until
+  its target word is on screen (10 s at most, loading included). `qv listen` reads the key (older listeners ignore
+  it), qv-engine has `set_page`, and the tools that model the reader's own page (bench, amateur, eval-pointer,
+  drift, slides, enroll, `follow` with `QV_PAGE`) call `set_page(.., true)`.
+- **A new page.** A by-reader page is new when it is mostly outside the page last trusted, or comes after the
+  pointer's own pages; the same words again, or that page scrolled a little, change nothing (quran-eg sends the
+  words on change, the benches every second).
+- **Refocus** (`QV_X_PAGE_PRIOR=p`). The page is the visible words and the 30 after them (`QV_X_PAGE_TAIL`: a reader
+  reads on before turning it). The opening formulas (the isti'adha; the basmala where 1:1 is not on the page) keep
+  their mass, at least `QV_X_PAGE_FORMULA`=0.06 before the first lock and after 10 s of silence; of the rest, p goes
+  to the page and 1−p elsewhere, each group scaled as a whole (an empty one starts on its word starts by prior). It
+  runs when a new page arrives while searching; for a new page the place shown is not on, once the reader has left
+  it (1 s of silence there, not on a formula; dropped once they are shown on the page); and on a fall into
+  Searching from a place off the page or from a formula.
+- **Trust ends** when the reader is followed with confidence (Locked, Paused, Drifting) off the page for 3 s since
+  it was last shown Locked (reading from memory elsewhere, or on past the page), or after 10 s of voiced audio
+  without it shown Locked (`QV_X_PAGE_VOICE`=250 frames; a voice the model hears poorly may never hold a lock
+  anywhere). Ended the second way, the refocus is undone: the page's odds against elsewhere are divided by
+  p/(1−p), so what the reader said elsewhere meanwhile counts as it would have. The page is trusted again when the
+  reader turns to a new one.
+- **Onset** (`QV_X_PAGE_ONSET`): with the best word off a trusted reader's page, that share of an onset jump lands
+  on the page (0.08 otherwise).
+- **Young places** (`QV_X_YOUNG=n`): a place found by the session's first search, by a search of 2 s or more, or put
+  on top by a refocus is not shown at all (Searching) until the top has made n forward steps of 1–4 units in one
+  ayah with q > 0.7 and push < 0.2, each past the furthest unit reached (a step back of up to 4 units neither counts
+  nor starts over). The filter reads its own state; only a lock that was shown counts as found.
+- **The letter** (`QV_X_LETTER=1`) of a word shown other than the filter's own: ahead (anticipation, the word-mass
+  rule) its first, held back by the back-step rule where it was, an earlier word chosen by its mass its last.
+  Before, an anticipated ayah start kept the previous word's letter (respawns at 0.9 of a new ayah's first word,
+  22 of 31 in a live log).
+
+**What the review found in the first version** (all fixed above; the tracker's and quran-eg's with unit tests): its
+first-find scorer (`merge/firstfind.py`) counted any page word as found and measured from the first time the top sat
+on the page, a moment the refocus itself moved earlier, so its "0.12 s to Tentative" and v8a's "k1 22.8 → 18.3 s"
+were wrong-word Tentatives and locks shown before the reader reached the page (18:5:7 Locked during the basmala);
+the benches resent the page every second and every resend refocused while searching (81 of the 111 refocuses at a
+page's arrival on the bench with the page 300 ayahs away were the same window again: half of its −4 pt; −2.0 without
+them, below); trust ended only after 75 consecutive Locked frames off the page, which the user's pauses reset and a
+thin voice never reaches (4 of 6 synthetic readings 300 ayahs away never locked; now all 6 lock, +2 to +27 units,
++10% in all); a refocus armed by any page arriving while following fired at unrelated pauses (past the page's tail,
+after the takbir: 94:1:1 Locked at the basmala's first frame); the young gate re-armed after every sub-second dip
+into Searching and only turned Locked into Tentative, so a page word showed at the first sound of anything (r4: 57:3
+drawn 7.4 s before the reader spoke); quran-eg's flag for "the pointer moved the view" stayed set after the sub-line
+tail of most auto-scrolls (820 of 1,000 in a simulation of its frame loop; 0 with `Visible`), so the reader's next
+page went out as the pointer's.
+
+**Measures** (dev only; `scratchpad/build/stage1-fix/py/ff.py`). For each of the ten recordings, the passage read,
+its first word, the onset of the reader's first phone of it (s1–s3 from Tilawa's timeline in
+data/user/segments.json, the others the energy onset checked against the personal model's greedy decode) and when
+the reader first says anything. Locked / shown: seconds from that onset to the first right word shown Locked / in
+any state but Searching (a word is right on the passage, at most 3 + 3·t words past its first word); wrong Locked
+messages and seconds of a wrong word shown before the first right Locked; seconds of a mushaf word shown before
+the reader says anything; pointer moves and appearances inside pauses (creep.py's rule); followed time
+(Locked, Paused, Drifting), show/hide flips and drawn runs under 0.3 s; and the same follows with a page far from
+the passage opened once (a reader reciting from memory elsewhere, as quran-eg sends it).
+
+| personal-b05, 10 recordings | today | prior | prior + onset | young | all three, first version | all three |
+|---|---|---|---|---|---|---|
+| onset → first right word Locked, median | 2.62 s | 2.23 | 2.11 | 3.03 | 2.73 | 2.73 |
+| onset → first right word shown, median | 2.62 s | 2.03 | 1.93 | 3.03 | 1.93 | 2.73 |
+| wrong Locked messages / wrong word shown before it | 11 / 10.9 s | 22 / 21.0 | 21 / 20.8 | 9 / 7.7 | 16 / 20.7 | 10 / 3.3 |
+| a word shown before the reader says anything | 0 s | 7.4 | 7.4 | 0 | 7.4 | 0 |
+| moves / appearances inside pauses | 10 / 2 | 10 / 3 | 10 / 3 | 10 / 1 | 10 / 3 | 10 / 0 |
+| followed s; show/hide flips; drawn runs under 0.3 s | 702; 207; 33 | 706; 241; 42 | 703; 245; 39 | 688; 162; 19 | 652; 283; 51 | 681; 175; 20 |
+
+All three, per recording (onset → first right Locked, today → on): s1 2.74 → 2.78, s2 2.50 → 3.06, s3 1.60 → 1.84,
+r4 1.36 → 2.68, r5 3.04 → 2.84, k1 1.96 → 1.72, k27 1.82 → 1.70, k39 3.60 → 2.36 s; h1a and h1b never either way
+(h1a's only lock today is a wrong one, 57:3:3). The prior alone: k39 1.12, k27 1.38, s1 2.50, r5 2.64 s, the rest
+as today. v8a-avg at a blank offset of 2.0, off → all three: Locked 4.45 → 4.33 s, shown 3.65 → 4.33 s, wrong
+Locked 42 → 14, wrong word shown 28.2 → 21.4 s, shown before the reader speaks 0 → 7.6 s (r4: three clean steps on
+the pre-reading sound), k1 1.72 → 3.76 s (al-Fatiha's 1:2:2 Locked for 2.6 s: "al-ḥamdu lillāh" opens 18:1 too),
+pauses 23/2 → 21/1, flips 288 → 205, short runs 71 → 39, followed 680 → 671 s. A page far from the passage, opened
+once, personal-b05: Locked 5.43 → 4.87 s, wrong Locked 21 → 18, wrong word shown 17.4 → 7.3 s, but r5 9.20 → 13.92,
+k1 3.00 → 4.12, k27 2.26 → 3.26 s (the 10 s its pull takes to run out); followed 675 → 661 s.
+
+Benches, off → all three (and the letter rule): with the knobs off every output equals the build before the stage
+byte for byte (the guards of v5, v8a-avg and personal-b05, amateur dev ×3 for v5 and v8a, the bench with the page
+300 ayahs away, eval-pointer with the page, the 21 traced replays and the ten follows). Scenario bench with the
+right page: v5 93.2 / 5.9 / 1.5 s / 91% → 93.3 / 5.9 / 1.4 s / 91% (relocation p90 4.3 → 2.6 s), v8a relocation
+2.3 → 1.4 s, personal-b05 1.7 → 1.4 s (wrong-locked 5.1 → 5.3). With the page 300 ayahs away: 91.3 → 89.3%
+ayah-correct (wrong-locked 5.6 → 5.7, relocation 7.5 s both; the prior alone gives 89.2, all three with 4 s of
+voice before the pull ends 90.2): the pull at the start of each reading, not the resends (first version 87.3).
+Amateur dev ×3, B−A: v5 +0.2 [−0.7, +0.9] / wrong-locked +0.9 [−0.5, +2.4]; v8a +1.2 [+0.6, +1.8] / +2.0 [+0.5,
++3.9] (prior and onset without young places +1.1 / +3.5, young places alone +0.0 / −1.2). Abdal identical for the
+three models. Drift bench, tracker word: v5 86.3 → 85.9, v8a 86.6 → 86.2, personal-b05 86.7 → 86.3 (v5 without
+young places 86.9, young places alone 85.5: the bench reads the shown pointer, and a young place is hidden);
+relocation and the silences run ahead (11, 11, 10 of 24) unchanged.
+
+**Why it stays off** (findings for the next design):
+- The page prior does make the right word win sooner (median −0.4 s to Locked, −0.6 s to shown with the prior
+  alone), but by mass, not evidence: the mass it moves shows page words at the first sound of anything (r4's
+  pre-reading noise, k1's isti'adha), and wrong words are shown twice as long.
+- Hiding young places removes that and costs what the prior gained: on this voice the top steps back and forth
+  inside the first words, so three steps past the furthest unit take long (k39: Locked at c 0.85 on 18:43:3 at
+  2.8 s, shown at 4.0 s; r4 +1.3 s, s2 +0.6 s). And it is not evidence either: v8a's r4 makes three clean steps on
+  the pre-reading sound ("hum'a", heard as 57:2's lahu mulku) and shows it.
+- h1a and h1b (this voice at its thinnest) are never found either way: h1a's right word sits on top at c 0.17–0.32
+  for 10 s with 0.9 of the mass on the page. Lowering the search's per-frame jump mass 5× or 20× while on the page
+  did not help either, so the forward filter is not what flattens it; the phones are.
+- A reader reciting from memory elsewhere still pays on some recordings (far page: r5 +4.7 s, k1 +1.1 s, k27
+  +1.0 s), the 10 s it takes the page's pull to run out.
+- Next: decide the first place by evidence over the last seconds, a page-restricted alignment of the phones since
+  the onset scored against the page's other words and against the rest of the Quran, and show it when that margin,
+  not the mass, separates it.
+
+The letter rule is right but its bar (at most 5% of ayah starts shown in the second half of the word) is not met:
+ayah starts shown there go 14 of 36 → 3 (lead 0) and 18 of 35 → 7 (lead 0.185 s), none past the word any more,
+eval-pointer identical with it; the ones left are the filter's own place (plus the display lead) at a block's end,
+on first words of two to four letters (18:29:1, 18:37:1, 18:43:1; with the lead also 18:3:1, 18:30:1, 18:33:1,
+18:36:1, 18:41:1).
+
+## 33. Quiet guard, a measured blank offset, tajweed timing kinds, the reader's tempo *(21 Nov; built, off: gates below)*
+
+The user, after more live use: "when audio is quiet it seems trying to get the background noise match the next word
+or character so it just keep on moving"; earlier: calibrate "when pitch, tempo or volume changes", "the colored
+character on the tajweed ... might also be helpful", "self calibrate". Four parts; the three that change behaviour
+are behind knobs that stay off.
+
+**Why the pointer moved in quiet.** Live, the level match takes the louder half of the last 10 s of filterbank
+rows; 3–7 s into a silence that half is room, which is then raised to the reader's level. A rise of 1.2–1.5 nats
+makes the energy VAD call 6.1% of pause frames voiced (0.2% under the whole-file level the benches use, so no bench
+saw it). On this microphone pauses sit 1.3 nats under speech in the tracker's energy, so the speech gate at −3.0 is
+open in 99.9% of pause frames. The false onset fired the next-ayah anticipation, and the no-evidence push, whose
+ramp counts from a phone seconds old, was at full strength within 160 ms. The live log behind the complaint: Paused,
+5.4–7.0 s later Locked on the next ayah's first word, then Drifting at reading speed over 5–8 words.
+
+**What is built.**
+- **Held level** (`qv_audio::level::Level`, shared by `qv listen` and qv-engine, which held the same ten lines;
+  `QV_X_LEVEL_HOLD`=leak, `QV_X_LEVEL_CAP`): while the model hears phones (`Tracker::hearing`: 2 of the last 25
+  frames with a phone above 0.3 before any blank offset) the level is the running one; otherwise it stays where they
+  were last heard, leaking, never above the running level unless that is the lower, never more than 2.5 nats above
+  it, and not at all while the window holds less than 10 s. Unset, the shift is today's to the bit. The first form
+  (up at once with any louder rows, down 0.5 nat/s only while phones are heard) froze the reader after loud noise:
+  the held level rose with it, the reader shifted down by it gave no phones, and only the leak was left (below).
+- **One level signal**: `level::voice`, ln of the mean mel power of the bins centred in 150–3000 Hz, per 40 ms frame
+  the mean of its rows (`Posteriors.voice` offline, before the running shift live); `Tracker::push_frame(logp,
+  energy, voice)`, `push` = NaN (not known: today's behaviour). Every tool passes it.
+- **Presence** (`presence.rs`): floor = 10th percentile of the last 10 s, the reader's level followed over frames above
+  the middle of that range; present while a frame of the last 5 stood 0.35 of the way up (12 dB at least).
+- **The quiet guard** (`QV_X_QUIET`): speech = phones or presence (not the energy gate); a pause (5 frames the
+  energy VAD and the phones call silent, or 5 with neither phones nor presence: a raised room the VAD calls speech)
+  disarms the no-evidence drift until a phone above 0.3 (`QV_X_QUIET_ARM=2`: also 15 loud frames) and is reported
+  Paused until then; after a pause on an ayah's end only a phone of the next ayah's first three positions shows it,
+  one of the paused word's own keeps waiting, any other drops the wait.
+- **Blank offset** (`QV_X_CAL=pk`, the prototype of the self-calibration review): the reviewed values are its
+  defaults (c 3.4, tau 1.0, memory 200, prior 2.0 worth 15); after `QV_X_CAL_GATE`=10 quiet frames (presence under
+  the guard, else the VAD) the offset is 0 and no candidate is taken until the voice is back; `set_prior` ignores
+  what is not a number and negative weights; arms `QV_X_CAL_VAD`, `QV_X_CAL_LOCKED`. **Memory**: `qv listen --state`
+  (default `listen-state.json` in its working directory) keeps d per model-file hash and input device and the
+  tempo, numbers only; loaded as a prior worth 60 candidates, written every 30 s once the session has taken 200
+  candidates and followed 60 s Locked (the decayed count stays under the memory of 200, so the count of candidates
+  taken decides). Tested end to end in a private network namespace: k2 wrote d 0.84 and the tempo, k2 again started
+  there; a damaged file is read as empty and written whole (a temporary file, then a rename).
+- **Tajweed timing kinds** (`phonemize::hold_classes`, `Word.hold` with serde default, `Chain.hold`, `Chain.waqf`):
+  one kind per connected unit from the letter whose tag encloses it (`Letter.own`: a tag opening on the vowel
+  mark of the letter before does not mark that letter): ghunnah (N; noon and meem mushaddad; the letter a noon,
+  tanween or meem merges into, waw and ya with no written shaddah included; the iqlab m; a meem hidden before b),
+  shaddah, and the long vowels from `madd` with waw al-jama'a before a hamza read as munfasil and the muqatta'at
+  names split into lazim and natural. `madd` is untouched, so the tracker and the checker read what they read
+  before; with an older reference `Chain.hold` comes from `madd`.
+- **The reader's tempo** (`timing.rs`, `QV_X_TEMPO`, `QV_X_TEMPO_TRACE`; measured only): the beat from clean runs of
+  three top changes (Locked, q > 0.7, push < 0.2, fit > 0.6, forward steps over optional units only), the natural
+  and coda extras, and holds per class in beats (munfasil, muttasil, lazim, 'arid at an ayah's end, nasal,
+  shaddah: priors 6, 6.5, 8, 3, 3, 0.5): a tempo change rescales every hold at once, the floor is the natural madd so
+  a qasr reader is followed, a class is held at natural + 1.5 beats and 0.2 s, switching after three samples that
+  agree. Kept in the state file; ten seconds of searching start it over.
+
+**Quiet guard: measures** (dev only; the seven recordings through the engine replay, moves strictly inside pauses of
+1.2 s or more from 0.8 s in to 0.32 s before their end, seconds ahead of the pause word and Drifting there; first lock
+is the first Locked message inside the passage, with the wrong words shown Locked before it: the first Locked message
+anywhere, used before, counts wrong places as finds). With the knobs off every output equals the build before the
+stage byte for byte (guards of v5, v8a-avg, personal-b05; amateur dev ×3 for v5 and v8a; the bench with the page 300
+ayahs away; eval-pointer with the page; the 21 traced replays; the ten follows).
+
+| | words in/out | first lock (wrong before) | moves | ahead | Drifting |
+|---|---|---|---|---|---|
+| personal-b05 today | 378/4 | 10.56 s (7) | 17 | 4.0 s | 4.2 s |
+| held level alone / quiet rules alone | 377/4, 376/4 | 10.56 s (7) | 12, 3 | 2.1, 0.5 s | 0.3, 0 s |
+| both (QV_X_QUIET=1, QV_X_LEVEL_HOLD=0.02) | 377/4 | 10.56 s (7) | 3 | 0.5 s | 0 s |
+| level stepped ±12 dB: today / both | 365/11, 363/8 | 10.56 s | 19, 1 | 12.7, 1.7 s | 10.6, 0 s |
+| v8a-avg at a fixed offset 3.0: today / both | 347/23, 345/23 | 17.28 s (26) | 26, 25 | 18.6, 16.0 s | 0 |
+| + the offset's pause gate on presence (2b's) | 341/27 | 17.28 s (25) | 16 | 6.3 s | 0 |
+
+Paused to the end of a pause: in the followed pauses of 3 s or more, a message other than Paused on the word and letter
+shown before (the stale word shown Locked again, which restarts quran-eg's park and fade): today none on the recordings
+(their pauses drift instead) and 3 of 5 on the stepped copies; with the guard's first form 1 and 2 (s3: Paused at 30.4
+s, then Locked 33.3, Paused 33.6, Locked 35.2: the energy VAD called the raised room speech, and on the stepped copy of
+s1 the VAD never went silent, the drift was never disarmed, one loud frame gave a push and the pointer moved into
+2:240); now none and none. Seconds inside those pauses on the stepped copies, Locked and Paused: 15.6 and 2.6 s before,
+4.0 and 14.6 s now (the 4.0 s are the reader's own quiet last letters, which the energy rule calls pause). 300 s of s3's
+room after k1: 21 messages there today (12 word changes), 12 with the first form (Locked and Paused in turn), none now;
+after s3 today drifts 5 words into 2:240, which the reader never read.
+
+The two newest recordings (report only): 2 → 0 and 5 → 3 moves inside pauses. s3, 120 s of its room, s3: Locked word
+changes in the room 1 → 0 (personal-b05) and 27 → 1 (v8a-avg at 3.0; 25 with the quiet rules alone: the held level
+keeps the room from being raised into phones), both passes alike. 60 s of room before s3 or r4: no Locked word before
+the reader with personal-b05; v8a-avg at 3.0 locks 29:11 there (3 words each; with the guard 2 and 2, with the offset's
+gate as well 0 and 2). Abdal 078 through the engine: 172 words shown Locked either way. A unit test replays the live
+pattern (Locked on an ayah's last word, 8 s of silence, 6 s of a room raised 1.5 nats at the floor's voice level, then
+the next ayah): nothing else shown, Paused from the first second to the end, never Drifting, the next ayah's first word
+shown at its first phone; without the guard the same pattern shows another word or Drifting.
+
+Loud noise: brown noise 6, 15 or 25 dB over the reader's speech spliced into k2 (at 40 s) and r4 (30 s) for 5 or 8 s
+or mixed over the reading for 5 s, a 0.3 s bump at the start (−10 and −20 dBFS) of k1, k2 and r4, 5 s of noise in
+mid-reading (−15 dBFS) on k1 and r4; personal-b05, words shown Locked in the 30 s after the noise, or over the whole
+replay after a bump. With the first held level the reader froze for most of a minute: k1 after the −10 dBFS bump 42/2
+words, first lock 21.4 s → 12/0 and 53.1 s; r4 49/0, 18.6 s → 7/0, 64.0 s; k2 after 5 s at +25 dB 24 → 6 words; r4's
+noise in mid-reading 13 → 2. A cap alone (2.5 nats, held only once the window is full) still lost k2 at +25 dB 24 →
+13 and after 8 s at +6 dB 19 → 15 (the reader 1.4 nats down is heard less, so the held level waited). Now every copy
+is within 2 words of no knob (k2 at +25 dB 24 → 23, r4 mixed at +15 dB 26 → 24, r4's −10 dBFS bump 49/0 → 50/0 at the
+same 18.6 s), as with the quiet rules alone; unit tests hold a short bump, noise no phone is heard in, and the cap.
+
+Guards with the guard on (against no knob): Abdal exact v5 95.57 → 95.96, v8a 96.20 → 96.64, personal-b05 95.11 →
+95.46, wrong jumps unchanged; scenario bench ayah-correct 0.0/−0.1/−0.2, wrong-locked 0/+0.1/0, transition lag
++0.02/+0.05/+0.04 s (the next ayah waits for a phone of its opening); drift bench word +0.1/+0.1/−0.1, relocation and
+silences run ahead unchanged, the noise rows' pace 30 → 36% (v5), the others unchanged. Amateur dev ×3: v5 −1.7
+[−2.8, −0.7], v8a −1.4 [−2.4, −0.4]; with QV_X_QUIET_ARM=2 −1.1 [−2.3, −0.0] and −0.7 [−1.7, +0.1]. The bars were
+−0.5 with the interval above −1.5. The pause rule costs −0.3 [−1.5, +0.5] and −0.2 [−1.5, +0.7] of that against the
+first form; stopping the filter's advance in the guard's quiet as well cost another 0.1–0.2 and changed no pause
+measure, so it is not kept. On the moves left at an offset of 3.0, the model hears phones in breaths and room sound
+(a burst 3.3 s into s1's 8 s pause that the voice band calls loud re-opened the offset, and the filter walked into
+2:240:1): the quiet guard stops the drift, not phones. Requiring 2 nats of modulation over 1 s of the voice band
+(QV_X_QUIET_MOD, measured with the first form) removes v8a's early locks in room noise but treats steady loud noise as
+silence: the drift bench's noise rows then keep none of the reader's pace (30 → 0% for v5, 56 → 0% for v8a), so it
+is not taken.
+
+**Blank offset: measures** (the guard as above with `QV_X_QUIET_ARM=2`, the offset measured from each session's own
+spikes, first-ever sessions; fixed offsets with the same guard).
+
+| | words in/out | first lock (wrong before) | moves | ahead |
+|---|---|---|---|---|
+| personal-b05: no knob / measured offset / fixed 2.0 | 378/4, 421/13, 435/15 | 10.56 (7), 10.56 (12), 10.24 s (12) | 17, 6, 10 | 4.0, 1.0, 3.0 s |
+| v8a-avg: fixed 3.0 / measured offset / fixed 2.0 | 345/23, 329/28, 314/23 | 17.28 (26), 17.60 (18), 22.08 s (20) | 25, 13, 10 | 16.0, 5.4, 8.3 s |
+| arms, personal-b05: gate 25 / VAD gate 50 / candidates only while following / prior 1.0 | 424/13, 421/11, 421/10, 422/11 | 10.56 s | 8, 8, 6, 6 | 1.9, 1.9, 1.0, 1.0 s |
+| the same, v8a-avg | 329/24, 332/26, 320/28, 330/23 | 17.28, 17.28, 22.08, 17.28 s | 12, 10, 9, 12 | 8.7, 5.0, 5.4, 5.6 s |
+
+The offset finds the passage no sooner on the installed model: the first lock reported before (the first Locked message
+anywhere, 9.6 → 6.1 s) was its wrong first locks, at the prior of 2.0 (s1 on 16:128, s3 on 9:112, r5 on 40:16, k1 on
+1:2); inside the passage the median is 10.56 s both ways (s2 −0.64, r4 −4.80, k2 −0.64, s3 +0.64, k1 +0.64 s), with 12
+wrong words shown before it instead of 7. v8a-avg, which finds little without an offset (91/6), finds every recording
+with it. Pitch, tempo and level copies of the recordings against the same knobs' originals: +2 semitones 0.998, −2
+0.986, pitch stepping 1.002, tempo ×0.85 0.976, ×1.15 0.933, level stepping 0.983 with 3 fewer words elsewhere: the
+offset follows them. Room noise between two readings moves d by 0.00 (the gate freezes it). Non-speech at the reader's
+level, false Locked words, no knob → measured: white and brown noise 0 → 0 for both models; music 2 → 6 (personal-b05)
+and 1 → 4 (v8a-avg), several voices 0 → 3 and 0 → 13, reversed speech 13 → 12 and 3 → 15; music and voices take d to
+2.4–3.0 (they pass the presence test, and their phone-like frames read as a voice heard poorly).
+
+Memory, as the listener keeps it: a session writes its offset only once it has taken 200 candidates and followed 60 s
+Locked, so of the seven recordings (`qv listen --state`, in a private network namespace) only k2 (d 0.83) and r5 (1.63)
+write one with personal-b05, only k2 (2.37) with v8a-avg; s1, s2, s3 and r4 chained carry nothing and each starts as
+its first-ever run. (The chained runs reported before carried each recording's end value, which the listener never
+writes for them, and judged the first Locked message anywhere.) Started from what k2 left, worth 60 candidates,
+personal-b05's first locks inside the passage: s3 0.64 s earlier (its wrong first lock gone), k2 itself 0.32 s later,
+the rest equal, one other wrong word on r5; from r5's 1.63 none later and s1 0.32 s earlier, with one new wrong word;
+v8a-avg from k2's 2.37: r5 0.32 s later with 5 new wrong words, s1 and s3 earlier. A remembered value near 0 is the
+risk: r4 started from 0.00 (where s1–s3 end) shows 3:39:16 at 17.6 s and the passage 1.9 s later (18.56 → 20.48 s).
+
+Amateur dev ×3 against no knob: v5 +5.2 [+3.1, +7.2] ayah-correct, wrong-locked −1.1; v8a +4.5 [+2.3, +6.7], +0.4.
+With no prior (the estimator alone) +2.0 and +2.9. Pro guards against no knob: Abdal exact v5 95.57 → 96.60 (jumps
+3 → 2), v8a 96.20 → 96.64, personal-b05 95.11 → 95.49, runs/personal 94.14 → 95.12; scenario bench within 0.2 pt,
+transition lag +0.02 to +0.05 s; drift bench word +0.4 to +1.0; silences the tracker ran ahead in 5 → 5 (v5), 7 → 8
+(v8a), 2 → 4 (personal-b05), 1 → 1 (personal).
+
+Fixed offsets, with the same guard (they ran without it before, so the guard's own Abdal gain, +0.3 to +0.4, was
+counted to the estimator): 2.0 gains more on amateur (v5 +6.2, v8a +5.3; over the measured offset +1.0 [+0.1, +1.9]
+and +0.8 [+0.2, +1.4]), transition lag (0.45 and 0.42 s against 0.58 and 0.55), drift bench word (88.4 and 88.9
+against 87.3 and 87.2) and relocation (0.9 and 0.8 s against 1.4 and 1.1); the measured offset keeps v8a-avg's Abdal
+(96.64 against 95.97 at 2.0 and 94.94 at 3.0; v5 96.60 against 96.68 and 96.13), runs ahead in fewer silences (v5 5,
+v8a 8 against 7 and 10 at 2.0, 8 and 11 at 3.0) and moves less in the user's pauses (6 and 13 against 10 and 10); 3.0
+gains on v5's amateur (+1.8 over the measured offset) and loses Abdal on v8a.
+
+**Timing kinds: measures.** The reference rebuilt from the same snapshot equals data/ref.json in every field but
+`hold` for all 77,429 words and 6,236 verses, and its kinds equal an independent Python reading of the tags word for
+word: 12,847 shaddah, 15,718 ghunnah, 41,183 natural, 2,888 munfasil, 1,903 muttasil, 148 lazim, 4,527 'arid units;
+2,384 words whose first waw or ya is held without a written shaddah; 495 muttasil tags read as munfasil. With it
+in place every output of the knobs-off identity set is the same byte for byte, so data/ref.json (hard-linked to the
+extension's copy, whose older builds ignore the new field) is rebuilt with it.
+
+**Tempo: measures** (`qv follow`, personal-b05, the reference with the kinds). Abdal 036/067/078: beat 0.268, 0.260,
+0.268 s; munfasil 1.58, 1.56 s (078: no sample, the prior); muttasil 1.97, 1.69, 1.75 s; nasal 0.79, 0.77, 0.81 s,
+against the forced alignment's 0.262–0.268, 1.59–1.82, 1.85–2.28, 0.93–1.05 s. The user's 18:39–62 recording:
+0.159 s, 0.90, 0.89, 0.43 s against 0.165, 0.95, 1.08, 0.47. A recording slowed to ×0.85: the beat 4% under its
+own ×(1/0.85); 15 s after a step to ×0.85, 9% under. Faster, it does not follow: ×1.15 ends 14% above, and 15 s after
+a step to ×1.15 it is 15% above. The beat samples are 40 ms frames between top changes (0.12, 0.16, 0.20 s ...): on
+the faster copy the model hears the weakened spikes worse, and the 24 clean runs it gives (73 on the original) come
+from its slower syllables: their mean is 7% under the original's (0.165 against 0.177 s), not 13%. Timing each
+change at the frame where the new top's unit peaked instead made it worse (+20%) and is not kept. With the tempo
+learned every output of the knobs-off identity set is unchanged: nothing reads it yet.
+
+**Where each part stands.**
+- The quiet guard does what the user asked on the installed model: pause moves 17 → 3, nothing Drifting in pauses, the
+  stepped level 10.6 → 0 s, a pause shown Paused to its end, the room between two readings and before one moves
+  nothing, and loud noise costs no more than without it. Its gate fails on amateur dev (above) and on v8a-avg at an
+  offset of 3.0 (25 pause moves, 16 with the offset's gate, bar 13; 29:11 locked in 60 s of room before a reading).
+  Off.
+- The measured offset gains what the prototype gained on words and on amateur (+4.5 to +5.2) and follows pitch, tempo
+  and level, but it finds the passage no sooner on the installed model, shows more words elsewhere (13 and 28, bars 8
+  and 20), locks on music, voices and reversed speech, runs ahead in more silences on v8a-avg and personal-b05, and a
+  remembered value can make a session lock later. A fixed 2.0 does better on amateur, lag and relocation, worse on
+  v8a-avg's Abdal and in silences. Off.
+- The timing kinds pass: a pure addition that nothing reads yet, in data/ref.json now.
+- The tempo learner is right at Abdal's and the user's own pace and follows a slower reader, not a faster one. Off;
+  nothing reads it yet.
+- Next: a test that a sound is recitation before the offset learns from it or the filter follows phones in a pause
+  (the drift is stopped; v8a's remaining pause moves and false locks are the filter's own steps on phones heard in
+  breaths, music and voices); the amateur cost needs taking apart rule by rule (the anticipation that waits for an
+  opening phone, the drift disarmed by the 0.4 s gaps between the bench's users); a remembered offset kept from
+  pulling a session below the prior it would have measured; beat samples finer than a frame.
+
+## 34. A tajweed-timed plan: where the reader is now and how the next half second goes *(21 Nov; built, off: gates
+below)*
+
+The user: "where to slow down, where to hold, such as at ghunnah, madd, shaddah", and "the colored character on the
+tajweed ... might also be helpful for the pointer". Today's pointer runs on at an average pace through a held sound and
+names the next word for the whole hold (the unit lead), and lags short letters. The plan built here lets the listener
+say where the reader is when its message is shown and how the next half second goes, letter by letter at the reader's
+beat, creeping across a held letter and stopping at its end until the next letter is heard. Two tracker-side display
+fixes for today's follower came with it (a third, Paused that knows held sounds, was built and dropped). Everything is
+behind knobs that stay off.
+
+**What is built.**
+- **`qv bench-hold`** (`crates/qv/src/hold.rs`), built and checked before any plan code was judged. Abdal's three surahs
+  and the drift bench's three held-out reciters (its 2:3-8, 2:12-14, 2:16-21, 18:1-4 and 36:6-19 read clean, as one
+  reading each): 252 ayahs, 8,446 letters. The truth is v5's block-path posteriors aligned ayah by ayah: a letter starts
+  0.04 s before its first spike, one that begins with a held consonant (shaddah, ghunnah) once the letter before has had
+  0.25 s; a pause is a gap of 0.4 s or more between spikes where the energy stays a unit under the speech level with no
+  phone, never the presence signal a follower reads; an ayah the reciter repeats a phrase in (21, found by an alignment
+  that may jump back to a word start at 15 nats) is scored on its own. Classes come from a table frozen before tuning
+  (`--classes`, built from the tags by `merge/mkclasses.py`, sha256 7b13acbab273…), not from `Chain::hold`. Rows: the
+  tracker's word, its messages at lead 0 and with the unit lead, today's follower fed each ('old'; 'old-live', what the
+  user sees; 'old-all', fed every message `qv listen` sends, as text, read as older clients read them, a pointer being
+  whatever has a `loc`: it must be 'old-live' in every number), and the plan played plainly ('player',
+  `qv_track::player`, below). Messages come from `plan::Sender`, as `qv listen` sends them, once per 320 ms block, shown
+  the display lead less the spike delay after it, in two regimes, leads 0.14 and 0.28 s (the user's latency at Abdal's
+  tempo). Besides the criteria below it counts steps back (frames stepping back a quarter word or more, and moves back
+  of 0.25-3 words, a glide back being one move), the messages' plan-less share and the plans whose `now` lies over half
+  a word past the evidenced letter's end. `--tsv` writes every number, `--dump` every frame and message.
+- **The player** (`crates/qv-track/src/player.rs`, the reference a plan client is judged by; the engine's replay plays
+  it too, `QV_REPLAY_PLAYER=1`): the plan at its clock, which runs while the place is Locked and the voice band is
+  present; never past the evidenced letter's end by more than half a word nor the ayah's end; at a word's end it waits
+  once `age` and the time since the message pass 0.55 s; a plan whose voice has been gone 0.2 s (after the 0.2 s
+  presence carries) is not resumed; a new plan that puts the reader back inside the word drawn is waited for, not
+  stepped back to; Paused holds the place. A message without a plan (an anticipated ayah start, Tentative, Drifting)
+  moves nothing while the voice is absent; with it, Drifting is followed forward, and a plan-less place within half a
+  word of the drawn one keeps the drawn one, the plan waiting (a plan's `now` is the reader's place when shown, a
+  pointer's target its letter's middle: switching between the two scales was a step each time).
+- **Protocol, additive.** `Tracker::plan()` at a block's last frame (never from the pointer of the frame that changed;
+  none on a formula). `plan::Sender` decides what goes out, for `qv listen`, qv-engine and the bench alike: when the
+  place shown changed, the pointer message as before plans, with `"ev"`, `"seq"`, `"age"`, `"now"`,
+  `"plan":[[dt,dx],..]` and `"hold":[dt0,dt1]` appended; when only the seq grew,
+  `{"replan":{"t":..,"ev":..,"seq":..,"age":..,"now":..,"plan":.., "hold":..}}`, which older clients (quran-eg and the
+  extension read a pointer by its `loc`) pass over. Each 40 ms frame's voice level goes out as
+  `{"voice":{"t":..,"db":..}}` as soon as its rows exist (the tracker's number, in dB). qv-engine: `push` returns a
+  `Heard` only when the place shown changed (with `plan`), `Engine::replan()` gives the plan that came alone,
+  `Engine::voice()` the levels; qv-web's JSON and qv-ext are unchanged.
+- **The plan** (`qv-track/src/plan.rs`, QV_X_PLAN). Per visit (Locked inside one ayah, no step back over 8 positions):
+  the furthest place, when the top last got further (seq grows then, so flips at a word boundary are no news), when it
+  last came onto each of the last letters from an earlier one. Word w's letter l of n spans w + 0.95 l/n to w + 0.95 (l
+  + 1)/n. A letter's time is its units' (onset consonant and short vowel half a beat, a consonant with no vowel the
+  coda, a long vowel half a beat and its kind's extra, a marked consonant its shaddah or ghunnah extra, the wasl prefix
+  nothing), from `timing::Tempo` (the reader's when QV_X_TEMPO learns it, priors otherwise). The path starts at the
+  top's letter when it was last entered (for a held consonant, when the letter before had its time; never longer before
+  the top last got further than the letter takes) and crosses each letter in its time; it stops at a held letter's end
+  (a long madd, the 'arid at the ayah's end, a ghunnah, of a class held at this tempo) until the next letter is heard,
+  or, with QV_X_HOLD_RELEASE (off: 0), inside a word past its first letter and for a class heard twice, waits that many
+  times its time and enters the next letter only; never past the ayah's last word; past a waqf-marked word's end only
+  for a reader who does not stop at them (QV_X_WAQF_GATE: on while (2 + stops)/(3 + marks passed) >= 0.4, a stop being 8
+  silent frames on the word's last letter); and after QV_X_PLAN_HORIZON (0.44 s) of flow past the moment shown. That
+  moment is the block's end, or 0.32 s after the top last got further if that is earlier, plus the display lead; `age`
+  runs from the top's last progress to it. Two departures from the text: a stop at a mark is 8 frames silent to the
+  energy VAD **or** to the voice band (the VAD alone saw 1 stop at 19 marks of 036, where Abdal stops at most, and the
+  gate turned itself off: run with it, personal-b05 on priors, the last 0.48 s before a stop were in the next word
+  12-15% of the time, 4% with the voice band); and `age` is measured to the moment the message describes, not the
+  block's end (measured to the block's end, the wait at word ends came 0.28 s late at the live lead).
+- **The lead at holds** (QV_X_LEAD_HOLD): the unit lead does not leave the top's word across a long madd until the top
+  has sat on it for its expected time.
+- **The ghunnah window** (QV_X_GHUNNAH_WIN): the 1.2 s evidence window's held test reads the ghunnah the colours mark
+  (the doubled m/n test it replaces never held: the chain keeps a repeated unit once). QV_X_TIMED is not built.
+
+**Bench: today's follower against the prototype** (personal-b05, Abdal; the prototype's numbers in brackets). At the
+spec's regimes: 'old' at 0.14 s, held letters a word ahead 10.6% [11.9], plain/natural/shaddah letters a word behind
+35.2% [37.2], next word entered +0.48 s [+0.48]; 'old-live' at 0.28 s, 16.5% [19.0], 31.2% [29.8], +0.40 s [+0.36].
+Delivered as the prototype's messages were (lead 0.14 s shown 0.088 s after the block; lead 0.30 s shown 0.14 s after
+it): old 10.1, 36.9, +0.48 s, mean error 0.38 words [0.38], plain letters behind 39.6 [39.5], natural 22.0 [22.2];
+old-live 17.8, 27.7, +0.35 s. The held rows differ most because the frozen table counts more ghunnah letters (6,920
+frames against 5,711: the waw and ya a noon merges into, the iqlab m), letters today's follower is seldom ahead in.
+
+**The plan's gate** (QV_X_PLAN=1 with the learned tempo, horizon 0.44 s, a held letter left on evidence, waqf gate;
+player against old-live in the same run, all readings; personal-b05 / v5 / v8a-avg), after the review's fixes below:
+
+| live regime, 0.28 s | player | old-live |
+|---|---|---|
+| A. held letters, pointer in a later word | 0.1 / 0.0 / 0.2% | 14.5 / 14.1 / 14.6% |
+| munfasil / muttasil / ghunnah letters ahead | 0.0 / 0.0-0.6 / 0.0-0.1% | 40 / 31-34 / 6.6-6.8% |
+| idgham into waw/ya: frames past word 2's first letter before its consonant | 0.2 / 0.1 / 1.3% | 29.7 / 27.2 / 29.3% |
+| B. plain, natural, shaddah letters a word or more behind; ahead | 19.9 / 19.9 / 18.5%; 2.4-2.6% | 34.6 / 34.6 / 33.5%; 3.3-3.5% |
+| C. sounding frames ahead / behind / mean error (words) | 1.8-2.0% / 14.6-15.9% / 0.14-0.15 | 6.1-6.4% / 26.5-27.6% / 0.34-0.35 |
+| D. next word entered (median); munfasil left over 0.3 s early, median; nasal word ends | +0.08 s; 0%, +0.40 s; 3.4% | +0.40 s; 51-53%, -0.32 s; 17-19% |
+| E. last 0.48 s before a mid-ayah stop in the next word (all 75 / 18 held); deepest p90 | 1.0-1.1% / 0%; +0.20-0.22 | 14-15% / 50-59%; +0.48 |
+| E'. pause time 0.05 / 0.25 word into the next word | 8.3-9.8% / 1.8-3.5% | 37-39% / 18-20% |
+| F. moves back of 0.25-3 words / frames stepping back 0.25 word, a minute | 0.42-0.54 / 0.42-0.54 | 0.92-1.09 / 0.38-1.02 |
+| H. left over 0.3 s early: idgham junctions / waw al-jama'a / waqf words | 0.7 / 0 / 0-1.4% | 3.0-3.8 / 21-29 / 42-43% |
+| Repeats (21 restarts): seconds to show the restart word (5 if never) / forward motion before the next message | 1.73 / 2.62 / 2.12 s; 1 / 1 / 1 | 1.95 / 2.83 / 2.38 s; 10 / 11 / 11 |
+
+At 0.14 s A-E' and H pass as well (held ahead 0.1-0.3% against 9.0-9.5, letters behind 10.4-11.6% against 29.5-30.5,
+entry +0.04 s against +0.44-0.48, mean error 0.11-0.12 against 0.35-0.37, idgham past the first letter 1.0-2.1% against
+12.3-14.5). The gate still fails: on the repeats in both regimes (one restart in 21 per model plays the plan made before
+it; for personal-b05, Ayman Sowaid's return to 2:16:7 at 14.9 s after a short breath, 0.29 words in the 0.8 s before the
+tracker's next message; at 0.14 s the restart word shows later than today's, 1.60 / 2.45 / 2.06 s against 1.36 / 1.90 /
+1.53, partly because a lagging pointer is "already" on a word the reader went back to), and on frames stepping back for
+v5 and v8a-avg (0.59 / 0.62 a minute at 0.14 s, 0.54 / 0.47 at 0.28, against 0.38 / 0.43 and 0.38 / 0.45; old-live's
+glides back of under two words step less than a quarter word a frame and go uncounted, so its moves back, 0.74-1.09 a
+minute, are the fair count, and there the player is below in all six cells). Per set, beside the pooled numbers: on
+Abdal alone at 0.14 s the pause time 0.25 word into the next word is 3.97% for player and old-live alike (22 frames of
+554, in two pauses after an unheld natural madd the reader lengthened before stopping: the plan crossed into the next
+word on its prediction while he was still sounding it), and munfasil words are left a median +0.48 s late at 0.28 s (bar
+0.45); on the reciters the junctions left early (one of 54 for both) miss the 0.6 bar. Off.
+
+Reported, not gated (live regime, against the gate's run): QV_X_HOLD_RELEASE 1.25 (now never for a word's first letter)
+against 0 changes nothing over 0.05 pt but the moves back, 0.42 / 0.54 / 0.47 → 0.50 / 0.64 / 0.54 a minute; horizon 0.3
+s puts letters behind 0.2 pt higher at 0.14 s, 0.6 s changes nothing over 0.05 pt at 0.28 s (idgham past the first
+letter 1.75 → 1.84% at 0.14 s), the 0.55 s wait at word ends coming first; without the learned tempo (priors, a beat of
+0.22 s where Abdal's is 0.26) letters are ahead 5.6-6.1% (6.5-7.1% at 0.14 s, v8a-avg's over the 7% bar), sounding
+frames ahead above old-live's at 0.14 s, the last 0.48 s before stops 3.7-4.3% in the next word, pause time 12.4-14.3%,
+the 0.25-word share over 0.7 of old-live's at 0.14 s (v5, v8a-avg), v5's deepest point in pauses 0.40 words at 0.28 s,
+and idgham junctions left early (v5 at 0.28 s, v8a-avg both): the plan wants the tempo on.
+
+**The user's recordings** (the engine's replay with the player, `QV_REPLAY_PLAYER=1`, at the live leads 0.185 and 0.28
+s; the 7 recordings and recitation-1795167028, personal-b05, 15.3 min, 74 pauses of 1.2 s or more by creep.py's rule;
+drawn pointer from 0.8 s into a pause to 0.32 s before its end):
+
+| 0.185 s (0.28 s) | creep.py: message steps / jumps | today's follower: words entered, pauses moved 0.25, travel | player | moves back a minute: player / follower |
+|---|---|---|---|---|
+| no knob | 26/9 (24/11) | 15, 15, 15.8 (17, 15, 15.7) | (no plans) 3, 3, 3.6 | 1.70 / 3.79 (1.90 / 3.92) |
+| QV_X_PLAN, QV_X_TEMPO | 26/9 (24/11) | the same | 4, 6, 5.7 (4, 5, 5.7) | 3.01 / 3.79 (3.14 / 3.92) |
+| + QV_X_QUIET, QV_X_LEVEL_HOLD 0.02 | 14/2 (12/4) | 8, 12, 8.8 (10, 12, 8.8) | 2, 5, 4.5 (2, 4, 4.4) | 3.01 / 4.12 (3.07 / 4.31) |
+
+The plan cannot change what the tracker says (creep.py reads the messages), and without the quiet guard its player still
+enters 4 words in pauses: a raised room's Drifting walk in s3 (the voice band reads the room as voice there), an
+anticipated ayah start in r5 and the tracker's own Locked steps. With the guard both of the two words left are r5's,
+32.2-34.6 s, where the tracker steps 57:16:13 → 57:16:15 on phones with new plans (today's follower enters the same
+two): the plan follows evidence, and what is evidence there is the tracker's question. So QV_X_PLAN is only for use with
+QV_X_QUIET (or what replaces it). On this voice 17% of the messages shown carry no plan (Tentative 201, Locked without a
+plan 63, Drifting 47 of 1,807 at 0.185 s), against 2.8-4.8% on the bench; plans with `now` over half a word past the
+evidenced letter's end are 8.9% at 0.185 s and 18.0% at 0.28 s (over a word: 0.7% and 1.5%), against 0.3-0.8% and
+2.6-3.7% on the bench: at this reader's tempo half a second of lead and staleness is more than half a word, which the
+player's cap holds.
+
+**What the review of this stage found, and what changed.**
+- The identity script never replayed (`g0.sh` read the replay binary from its first argument after shifting it away):
+  the "21 traced replays identical" compared empty files. Fixed (`cmp.sh` now fails on empty, missing or unfinished
+  outputs, and the replays get the knobs given). The real result is below.
+- Release 0 against 1.25 was misreported: the timed release made nearly all of criterion A's idgham run-past
+  (personal-b05 / v5 / v8a-avg at 0.28 s 6.2 / 5.9 / 7.0% → 0.17 / 0.09 / 1.31% with release 0; at 0.14 s 5.1 / 4.6 /
+  7.3% → 2.1 / 1.05 / 2.1%) and two of personal-b05's restart motions, and nothing else moved beyond 0.01 word of mean
+  error. A held letter is now left on evidence by default, and the timed release, kept for the live A/B, never applies
+  to a word's first letter (a junction ghunnah).
+- With plans on, a new seq alone went out as a pointer message with the old pointer's fields, which today's followers
+  read as news (each restarts its run-on from the old target): 452 / 791 such messages on the bench at 0.14 / 0.28 s
+  (personal-b05), 22 in `qv listen`'s k2. Now `{"replan":..}`; 'old-all' equals 'old-live' in every number, `qv listen`
+  (private network namespace, s3 and k2, `--fast`) sends older clients the same pointers in the same order with plans on
+  and off (77 and 536, plus 1 and 22 replans), and the engine's traced replays are identical with plans on and off.
+- A letter's first frame was never refreshed in a visit, so after a step back and a return (a hesitation, a word read
+  again) the path ran on from the first entry: on the user's recordings 2.1% of plans put `now` over a word past the
+  evidenced letter's end at 0.185 s (3.2% at 0.28 s), on the bench 0.18% / 0.34%. The letters after the top are dropped
+  on a step back, and t0 is never earlier than the last progress less the letter's time: 0.70 / 1.53% and 0.00 / 0.07%
+  (`plan::tests::a_letter_heard_again_is_timed_from_its_new_entry`, which fails with the old timing).
+- A plan alone carries no `loc`, so a client could not tell one made on a formula: on the basmala shown as 0:2 it put
+  the player on al-Fatiha's (Abdal 036's start). The tracker makes no plan on a formula now.
+- The player (the review): plan-less messages made each switch a hop between the scales and walked the pointer in
+  pauses; its clock ran inside a held letter without voice; a plan stayed resumable for 0.4 s of silence. With the rules
+  above, on personal-b05 at 0.14 / 0.28 s, frames stepping back a quarter word 1.68 / 1.09 → 0.52 / 0.42 a minute
+  (old-live 0.97 / 1.02), restarts with forward motion 3 / 5 → 1 / 1; letters behind +0.2 / +0.7 pt (14.4 → 14.6%, 19.2
+  → 19.9%) and the restart word 0.12 / 0.19 s later. Running the clock in a held letter without voice added restart
+  motion on the bench (3 → 1 without it at 0.14 s) and nothing measurable on the user's recordings but evidence steps
+  inside one word; dropped.
+- Pauses after an unheld last letter (Abdal, 0.14 s, above). Tried and not taken (personal-b05): the path stops at the
+  top's word end once the moment shown is past the reader's expected leave (the 0.25-word pause share on Abdal 3.97 →
+  0.00%, but at 0.28 s letters behind 36.6% and next word entered +0.36 s: B, C and D fail); stops there once the block
+  ended after the expected leave (3.97 → 3.07%, behind +1.4 pt, frames stepping back 1.1 → 2.1 a minute) or 0.12 s after
+  it (no change); the follower going back to the word's end when the voice drops before evidence of the next word (3.97
+  → 0.54%, all-readings pause time 7.6 → 2.0%, but 2.2-3.2 frames stepping back a minute): a choice for the live
+  follower (stage 4), not for the plan.
+- **Paused that knows held sounds** (QV_X_HOLD_PAUSE) is dropped. On the traced replays (personal-b05, 0.185 s, 15.1
+  min) its own criterion could not be met by any rule on Paused alone: of the 121 message-word flips with the knob off,
+  94 have no Paused message in them (Locked only 27, with a Tentative message 57, with Drifting 10), against a bar of
+  60; and at the user's real mid-ayah pauses of 1.2 s or more after a Locked place (40 in the 8 recordings) it left 17
+  without any Paused instead of 9 and delayed it 0.3-0.65 s in 3 more, where today's follower then runs on (k2 at 199.0
+  s, 1.55 → 1.86 words, the review's count).
+
+**The lead at holds** (message word with the unit lead, 0.28 s): munfasil words' frames a word ahead 32.5 / 31.9 / 31.6%
+→ 0.02 / 0.16 / 0.00 (bar 5), nasal word ends 1.7 / 1.5 / 1.9% → unchanged (bar 8), but plain letters a word or more
+behind +2.2 / +2.1 / +2.0 pt (bar 1): the next word's first letters are named a unit later. Two adjustments: releasing
+the lead once the top has sat on the madd for its expected time, +1.9 / +1.8 / +1.8 pt (munfasil ahead 0.8-1.0%); and
+leaving ghunnah out (nasal ends were never run ahead), +1.6 / +1.4 / +1.5 pt. The code keeps the second. Offline benches
+run at lead 0, so every guard is identical. Off.
+
+**The ghunnah window**: Abdal exact +0.16 / +0.23 / +0.29 (v5 / v8a-avg / personal-b05), wrong jumps unchanged; drift
+bench pace kept through masks 43 → 39%, 65 → 65%, 56 → 56%, word and relocation unchanged; amateur dev ×3 B−A +0.0
+[+0.0, +0.0] (v5) and −0.0 [−0.0, +0.0] (v8a). It passes its own criteria; it stays off with the stage.
+
+**Identity** (the review's scripts: `g0.sh` and a `cmp.sh` that fails on empty, missing or unfinished outputs). With no
+knob the final build equals the build the review read in every output: the guards of the three models (Abdal, scenario
+bench, drift bench), amateur dev ×3 for v5 and v8a, the bench with the page 300 ayahs away, eval-pointer with the page
+and the 21 traced replays. With QV_X_PLAN=1 and QV_X_TEMPO=1 the same set, the replays included, is the same byte for
+byte as with no knob: the plan is display only, and a replay prints what older clients get. Against the build before the
+stage: the same but for one amateur reading (v8a, 83:10-13 draw 1, from 8.24 s) and 2 of the 21 replays, by one
+confidence value each at the first onset after Paused on an ayah's last word (s3, personal-b05, 34.88 s: 0.98 → 0.97;
+k2, v8a-avg, 114.24 s: 0.78 → 0.77). Those are the closing-formula fix (`end_pause`) another session made to lib.rs and
+reference.rs while the stage was built: through `qv listen` (s3, `--fast`) the build before the stage equals that fix's
+snapshot without the fix, and the final build equals it with the fix. (The stage's first report of this paragraph rested
+on empty files.) In `qv listen` (a private network namespace, s3 and k2, `--fast`) older clients get the same pointers
+in the same order with plans on and off (77 and 536), plus 1 and 22 replans and the voice level every 40 ms.
+
+**Where each part stands.**
+- The plan does what the user asked on all three models and both regimes: held letters are almost never run past (0-0.3%
+  of their frames against 9-15%), letters behind halve, the next word is entered +0.04-0.08 s after the reader instead
+  of +0.40-0.48, and mid-ayah stops and pauses are left alone (the last 0.48 s before a stop 1% in the next word against
+  11-15%). Its gate fails on the repeat slice (one restart in 21 creeps 0.29 words; the restart word shows later at 0.14
+  s) and on frames stepping back for two models (moves back are fewer for all three). On the user's recordings it is
+  only for use with the quiet guard, and even then the tracker's own steps in r5's quietest stretch enter 2 words. Off;
+  the follower's rules for stale plans and evidence-free crossings (stage 4) are where the rest belongs.
+- The lead at holds does its own job (munfasil run-ahead 32 → 0%) and fails its side criterion (plain letters +1.4-1.6
+  pt). Off. Paused that knows held sounds is dropped.
+- The ghunnah window passes; off with the stage.
+## 35. The display plays the plan: qv-motion and quran-eg *(21 Nov; built, off: its gate failed)*
+
+The user: "a bit delay", "keeps drifting ... where to slow down, where to hold", "perhaps try to slow down drift or fade
+when audio is low", and "when audio is quiet ... it just keep on moving". §34's plan says where the reader is and how
+the next half second goes; this is the follower that draws it, in `qv-motion` (the benches, the engine's replay) and in
+quran-eg (its own copy, with settings). With no plans and no voice levels both move exactly as before (the benches' old
+rows, the drift bench and the replays are identical; the extension compiles untouched).
+
+**What is built.**
+- **`Follower::update_plan`** (`qv_motion::Plan`, the tracker's as a message carries it; `"ev_end"` is added to the
+  listener's plan fields, the client's cap). The place is the plan's `now` under `update`'s rules for jumps. The same
+  seq again changes only the state and the confidence; a seq played before that comes again with no plan running (after
+  a Paused of 0.7 s or more, or a message between) is no news: its clock does not start, it does not undim, and it takes
+  the pointer no further than where it is or the evidenced letter's end. The plan's clock runs while Locked, eased over
+  40 ms by the voice's presence; the goal is the mean of the plan over ±0.12 s, never past the evidenced letter by more
+  than `max_ahead`, the ayah's end or `set_stop`, the stop itself however far the plan's lead has gone (quran-eg: the
+  end of the line the evidence is on; a respawn past it is put on it before it is drawn). Evidence older than 0.55 s
+  (`age` and the time since the message) holds the goal at the evidenced word's end, judged where the plan itself has
+  the reader (as `qv_track::player` does). After 0.4 s without the voice the plan's remaining flow is dropped. A paused
+  pointer is never moved back inside the evidenced word, rests up to 0.25 word past its end, else eases back to it.
+  Drifting has no run-on; a Tentative message two or more words ahead of a place Locked under 0.5 s ago waits a block,
+  and a message back near that place is followed at once. The plan's own forward motion is taken at 0.85 at once, the
+  glide does the rest, in f64 while plans play. Options: `uncross` (ease back to the evidenced word's end when the voice
+  drops past it), `strict` (a held letter is left only on news). `Params::plan` off drops everything that came with
+  plans: the pointer then moves as one that never saw a plan.
+- **The voice** (`Follower::voice`, a frame's dB at its audio time, `presence.rs`): the floor the 10th percentile of 10
+  s, present the first 3 s and while a level of the last 0.2 s stood 0.35 of the way up; once absent, two such levels in
+  a row bring it back, and a silence ends only once they span 0.07 s. Also present 0.4 s after a new seq (not in a
+  silence of over a second) and inside a held letter until 1.5 times its expected time. With the voice held
+  (`Params::voice`), news in a silence of over a second takes the pointer no further until the silence ends (a far jump
+  lands and stays there). Without plans the run-on counts only while the voice is present. **`dim(now)`**: after the
+  delay without the voice or news of the reader going on, outside a held letter and not parked, the opacity eases to
+  0.35 (τ 0.35 s) and back (τ 0.06 s); it follows the level whether or not the voice holds the run-on.
+- **The listener sends what a client asks for**: `{"want":{"plans":true,"voice":true}}` starts plans
+  (`Tracker::start_plans`, with the reader's tempo, and `--state` then keeps it) and the voice levels,
+  `{"want":{"voice":true}}` the levels alone, for every client for the rest of the session; older listeners pass the
+  message over. `qv listen` on s3 (`--fast`, a private network namespace): the 77 pointers are the same in the same
+  order unasked, with plans asked for and with the voice asked for; asked, a client gets 60 pointers with plans, a plan
+  alone and 864 levels, asked for the voice only, 886 levels and no plan.
+- **Benches**: `bench-hold`'s 'display' row, designer/calm.py's measures for every row and the display's dim;
+  `bench-drift` and the engine replay follow plans and the voice when the tracker plans (`QV_REPLAY_PLAYER` prints each
+  level the display gets); `qv replay-log` counts a saved session's messages' excursions as the critique did and how
+  today's follower and the display draw them; `QV_M_*` set the display's parameters (README).
+- **quran-eg**: the link asks for plans with "Follow tajweed timing" and for the voice level with it, "Hold while you
+  are quiet" or "Dim while you are quiet" under 100%, and turns the levels into the same presence in its thread, which
+  wakes the app when the voice comes or goes or a silence begins or ends; `motion.rs` carries the same rules on its
+  gliders (the pointer's in f64 while plans play: `Glider::step_exact`); the marker plays a Locked place's plan, sets
+  the line stop, draws the pointer and the range at fade × dim and asks for frames while a plan flows or the dim moves.
+  Tajweed timing holds while you are quiet as the bench row does; "Hold while you are quiet" is its own setting only
+  with tajweed timing off. Settings (Voice › Motion): Follow tajweed timing, Hold while you are quiet, Dim while you are
+  quiet (100% never), Wait at a word's end once what was heard is older than (550 ms; 0 never), Stay on the line, Leave
+  a held letter only when the next is heard, Step back to the word's end; the dim's delay is the fade's at an ayah's
+  end. A line there says so when the listener joined sends no plan or no level (an older one). The preview's listener
+  plans and sends the level when the settings ask: its Hold scene creeps across the held letter and, with the level, a
+  breath inside the ayah holds and dims. Until the gate passes the defaults keep today's pointer (tajweed timing off,
+  hold off, dim 100%); the microphone's tooltip says when the voice stands under 25 dB over the room.
+
+**Bench-hold, display row** (QV_X_PLAN=1 with the learned tempo; all readings; personal-b05 / v5 / v8a-avg; brackets:
+lead 0.14 s; the player and old-live in the same run). Lead 0.28 s:
+
+| | display | player | old-live |
+|---|---|---|---|
+| A. held letters a word ahead | 0.6 / 0.6 / 0.6% (0.7 / 0.5 / 0.6) | 0.0-0.2 (0.1-0.3) | 14.1-14.6 (9.0-9.5) |
+| B. flow letters a word or more behind | 28.9 / 28.6 / 27.2% (21.2 / 21.0 / 19.6) | 18.5-19.9 (13.3-14.7) | 33.5-34.6 (37.2-38.3) |
+| C. sounding behind / mean error | 21.6-23.1 / 0.22-0.24 (15.2-16.7 / 0.16-0.18) | 14.6-15.9 / 0.14-0.15 | 26.5-27.6 / 0.34-0.35 |
+| D. next word entered; munfasil left, median | +0.28 / +0.28 / +0.27 s (+0.19 / +0.16 / +0.16); +0.48 s (+0.36) | +0.08 (+0.04); +0.40 | +0.40 (+0.44-0.48) |
+| E. last 0.48 s before a stop in the next word; deepest p90 | 0.3-0.4% (0.4-0.6); +0.22-0.23 (+0.24-0.29) | 1.0-1.1; +0.20-0.22 | 14-15; +0.48 |
+| E'. pause time 0.25 word into the next word, all; Abdal alone | 2.1 / 3.6 / 3.5% (2.3 / 4.1 / 3.6); 4.7 / 6.0 / 6.0 (5.4 / 7.0 / 6.7) | 1.8-3.5; 5.4 (4.0) | 18-20 (4.4-5.0); 21-26 (4.0) |
+| F. moves back over 0.15 word; stalls; mean \|acceleration\| | 0.28-0.44; 0.23-0.33; 8.2 (0.37-0.49; 0.65-0.72; 8.2-8.3) | 0.25-0.49; 11-20; 17-20 | 1.14-1.37; 0.16-0.37; 6.8-7.0 |
+
+Held-letter stalls 0.00-0.04 a minute, dim under 0.9 in 0.16-0.18% of sounding frames, junctions left early 0.75%.
+Against the display before the review's fixes: the last 0.48 s before stops less in the next word (v5 1.0 → 0.6% and 0.7
+→ 0.4%, v8a-avg 0.7 → 0.3% at 0.28 s), personal-b05's held letters ahead at 0.28 s 0.8 → 0.6%; words entered over 0.3 s
+late +0.1-0.2 pt, personal-b05's entry median at 0.14 s +0.16 → +0.19 s (a median between two frames); nothing else over
+0.1 pt. What fails: the allowances against the player (letters behind by 6-9 pt, entry by 0.07-0.15 s), the mean error
+at 0.28 s, munfasil words left +0.48 s late at 0.28 s (bar 0.45); at 0.14 s the 0.25-word pause share for v5 and v8a-avg
+(4.1, 3.6 against 3.1). **Per set**: on Abdal at 0.14 s the display spends 5.4 / 7.0 / 6.7% of pause time 0.25 word or
+more into the next word (30 / 39 / 37 of 554 frames) where old-live and the player spend 3.97% (bar 2.78), and its
+deepest point p90 is +0.41 / +0.36 for v5 and +0.38 / +0.38 for v8a-avg (bar 0.35); among the reciters one junction of
+54 is left early at 0.14 s (the player none) and personal-b05's held letters are 1.09% ahead at 0.14 s (player + 1:
+1.02). Abdal's 30 frames (personal-b05) are four pauses: in 036 at 874.7 s (7 frames), 067 at 429.0 s (6) and 283.7 s
+(1) the last plan before the pause already had the reader 0.06-0.17 into the next word, and the display, whose voice
+counts 0.4 s after each new seq, flowed on where the player stops with the voice band; in 067 at 446.2 s (16) the player
+is there too (17). Counting a new seq as the voice not at all (`QV_M_SEQ=0`) brings Abdal's share to 2.9 / 2.7% and the
+deepest p90 to +0.18, letters behind +0.5-0.8 pt; `uncross` to 0.7 / 0.0% and +0.09 / +0.08 (moves back 0.90 / 0.81 a
+minute, letters behind +1 pt). Neither is the default.
+
+**Closing a new plan's step sooner** (the lag item, personal-b05). An even pace over 0.2 / 0.26 s brings letters behind
+within the allowance (0.2 s) but stops dead when it arrives: stalls 2.9-3.6 / 1.8-1.9 a minute (bar 1), mean
+|acceleration| 9.0-10.0 (bar 8.6-8.7), junctions left early 1.49% at 0.14 s. Taking a share of the step at the
+glide's starting pace (the same total change of speed as the glide, the step's word entered sooner; `QV_M_CATCH`), 80%:
+letters behind at 0.28 s 26.8% (bar 22.9), entry +0.24 s (+0.16 at 0.14 s; bars +0.13 / +0.09), |acceleration| 8.69 at
+0.28 s, over its bar by 0.003; 50% and 100% (before the review's other fixes): 28.0 / 25.9%, +0.27 / +0.24 s, 8.49 /
+8.65, and 1.39 stalls a minute at 0.14 s with 100%. At 80% on the user's dev recording the next word is entered +0.44 s
+after the reader (bar +0.45; today's follower +0.60, the display +0.52), two or more words behind 16.6% (bar 13),
+long-madd words left early 17.6% (bar 15), in the next word at pauses 30% (bar 25). Off (0): the bench's lag bars still
+fail and its |acceleration| is at the bar.
+
+**Drift bench** (no knob → QV_X_PLAN, QV_X_TEMPO; the tracker rows identical for all three, and with no knob every line
+as before): display word exact 65.8 → 75.8 / 65.2 → 75.4 / 65.8 → 76.0%, relocation median 1.2 / 1.8 / 1.5 s both ways;
+silences run ahead in 11 / 11 / 12 of 24 (10 / 11 / 11 before; bar: under that and at most the tracker's 2 / 5 / 7 + 2):
+the 0.4-0.5 s phrase pauses, cut at a word's end, where the plan has already crossed into the next word; pace kept
+through masks 50 → 31% and 44 → 32% (v8a-avg 47 → 42; bar base − 5): Drifting no longer runs on.
+
+**The user's recordings** (the engine's replay, personal-b05, lead 0.185 s, QV_X_PLAN and QV_X_TEMPO, no quiet guard:
+what a listener asked for plans gives). The dev recording against the designer's alignment pseudo-truth (today's
+follower / player / display): munfasil letters a word ahead 28.3 / 0 / 0% (bar 8); two or more words behind 21.7 / 14.1
+/ 18.6% (bar 13); next word entered +0.60 / +0.28 / +0.52 s (bar +0.45); long-madd words left over 0.3 s early 59 / 12 /
+18% (n 17, bar 15); in the next word at pauses inside ayahs 30 / 30 / 26% (n 23, bar 25). On it and the seven
+recordings, today's follower → display: stalls in held letters 0.15 → 0.23 a minute; drawn-word flips 4.23 → 2.04 (half:
+2.12); moves back over 0.15 word 6.27 → 2.49; the first place drawn in an ayah's first word in its first half 69 → 66%
+(bar 90); drawn words changed inside pauses of 1.2 s 29 → 18, with the quiet guard 16 → 5 (stage 2's result 3); dim
+under 0.9 in 1.29% of sounding frames (bar 1). The silences: the presence on the engine's own levels was present in 44%
+of the pause interiors (101 s, 73 returns of the voice a minute) and absent in 1.1% of sounding frames with one loud
+level bringing it back; with two in a row 23% and 19 returns a minute, but absent in 5.9% of sounding frames (r4 and r5,
+a quiet microphone, 21-22%), where a new seq still counts as the voice: on the dev recording the display's lag is
+unchanged (two or more words behind 18.7 → 18.6%, entry +0.52 s both). Long mid-ayah pauses (2.5 s or more, the drawn
+word not its ayah's last) now dim under 0.6 in 5 of 5 (before 0 of 5; 4 of 6 on the held-out recording, before 2 of 6);
+the display's forward travel inside pauses (0.8 s in to 0.2 s before the end) 13.7 → 11.0 words (pauses over 0.3 word 12
+→ 11, into a later word 10 → 10; the voice not held 14.3, 12, 12), with the quiet guard 7.5 → 6.3 (7 → 6, 5 → 4; the
+voice not held 7.6, 7, 7). A return that ends a silence at once (the presence before) keeps the dim under 0.9 in
+sounding frames to 0.11% and never dims a long pause; spans of 0.15 / 0.08 s 1.83 / 1.47%, and the faster way back (τ
+0.06 s) 1.29%: a dim that comes in every pause overlaps the start of the next phrase. The held-out recording, once,
+knobs frozen: flips 6.31 → 4.61 a minute, moves back 7.35 → 2.82, pause moves 9 → 6, held-letter stalls 0.09 → 0.19 as
+on dev; the ayah-start share 49 → 51% not as on dev, seconds ahead in pauses 0.4 → 0.4 s (unchanged; the display before
+the fix 3.0 s, 2.6 of them one pause: Locked again with seq 118 after 6 s Paused, its `now` run on into the next word by
+its age 7.0 s, played as new).
+
+**Live logs** (`qv replay-log`, which carry no plans: read as a planning listener's other messages). The critique's
+count, a pointer message 2 to 6 words ahead of the one before and back within a word of it within two blocks: listen.2-5
+(51 min) 0.31 a minute, of which today's follower draws 0.24 a minute (0.83 s out each) and the display 0.24 (0.90 s
+each); listen.1 and listen.log (39 min) 0.21 a minute, drawn 0.13 (1.41 s) and 0.18 (1.35 s). Not fewer, not shorter: of
+listen.2's and listen.5's 16, seven are Locked steps and two Drifting ones, which the Tentative rule does not touch. Any
+drawn excursion (the drawn word two or more ahead and back within a word within 3 s): 2.00 → 1.41 and 1.29 → 1.13 a
+minute; flips 3.36 → 2.26, moves back 5.04 → 2.90.
+
+**quran-eg**: unit tests (the follower's rules on its gliders, with the cases that failed on the copy before the review:
+a stale plan already in the next word goes on, a goal near word 73,000 is reached within 0.005 word, the line stop holds
+against the plan's lead, tajweed timing turned off moves as if no plan had come, the dim follows the level without the
+hold, the same seq after a 6 s Paused is no news, a short return does not restart the dim, news in a long silence waits
+for the voice; plans and levels parsed and asked for, the presence, a stop on a line's last word with the plan's `now`
+on the next line keeping the pointer there; the preview's plans, levels, creep and dim) and the workspace's tests pass
+(qcf-glyphs needs its fixture fonts fetched). The two copies against each other (a harness compiling `motion.rs`,
+`glide.rs` and `presence.rs` beside `qv_motion`, fed the replays' messages and voice levels of the eight recordings,
+quran-eg's levels through its link's presence): the same place to 0.0001 word in all 20,201 frames, the same opacity, no
+word entered later (before the review's fixes 7.3% of frames over 0.1 word apart on the bench's messages); with lines of
+9 words, none of 87 line changes before the evidence was on the next line (before: 3 of 88). In a private network
+namespace under Xvfb with a stand-in listener that plans only when asked: with tajweed timing and the dim it is asked
+for plans and the level 0.28 s after joining (with the defaults, nothing), the ring stays at the end of the first line
+of page 3 until the listener's word is 2:6:10 on the next, and it dims in the silence and comes back with the voice.
+
+**What the review found, and what changed.**
+- quran-eg's copy was not the benched follower: freshness was judged at its glide and its place was f32 (the pointer
+  stalled 0.03-0.07 word short near the Quran's end). Ported (`Running::at_plan`, `Glider::step_exact`); the copies now
+  draw the same.
+- The line stop was `stop.max(base)`, so a plan whose `now` was past the line's end crossed early. Now the stop itself.
+- Tajweed timing turned off kept the plans' rules. Now dropped (`forget_plans`).
+- The dim worked only with the hold on. Now it follows the level alone; tajweed timing holds as the bench did.
+- A seq re-sent after a long Paused played as new (the held-out regression). Now no news.
+- No setting could make a listener plan: plans and levels came only with QV_X_PLAN. Now a client asks.
+- The presence did not see the user's silences (one frame of noise brought the voice back and restarted the dim's delay;
+  every new seq counted as the voice). Two levels in a row now, the silence's end waits for a span, news in a long
+  silence waits, the seq counts only in short gaps. Found on the way: with news held in a silence, a far jump was pulled
+  back to the place the first news had found, and letting the hold go fed its jump forward.
+- The live-log line was judged on the implementer's own count; on the critique's it does not pass (above). Abdal's
+  pauses at 0.14 s are now reported per set (above). Closing a new plan's step sooner was built and judged (above).
+
+**Where it stands.** The display follows held letters (0.6% of their frames a word ahead against 14%), stops and the
+calm as before the review, now draws the same in quran-eg, keeps a line until the reader is heard on the next, and in
+the user's silences dims (long pauses 5 of 5) and moves less (forward travel in pauses −20%, with the quiet guard 5
+drawn word changes against today's 16). It fails on lag against the player and on the dev recording's lag lines (entry
++0.52 s; the catch-up reaches +0.44 s but not the bench's bars), on Abdal's pauses at 0.14 s, on the drift bench's
+phrase pauses and pace, on the ayah-start share, on the live logs' excursions, and the dim now overlaps the next
+phrase's start (1.29% of sounding frames, bar 1). Off: quran-eg's settings keep today's pointer; with "Follow tajweed
+timing" a listener of this build sends plans and levels for the user's A/B. Next: a catch-up within the calm bars, and
+the pause after an unheld last letter (a new seq's voice window, `uncross`).
+
+## 36. The calibration and timing build as one: gates, results, what is on *(21 Nov, ~12:00)*
+
+The user's requests of 20 Nov (a few lines' delay before the place is found; the pointer running on through ghunnah,
+madd and shaddah; "when audio is quiet ... it just keep on moving"; calibration that follows pitch, tempo and volume;
+the tajweed colours as timing) had two designs, the self-calibration review's layers and the timed-drift plan, each
+critiqued by Fable and by a skeptic. Merged, they became four stages in this order: the first find (§32), cheap and
+independent of the rest; silence made safe before any blank offset (§33: an offset turns a raised room into phones, 26
+pause moves at a fixed 3.0 on v8a-avg), with the timing kinds and the reader's tempo; the plan in the tracker and the
+protocol (§34) before a display draws it (§35).
+
+The rules for all four: every change sits behind a knob or setting that stays off until its stage passes a gate written
+beforehand, on dev data only (Abdal dev; the scenario, drift and amateur dev benches; the user's recordings;
+`--set test` never ran, the held-out recording ran once); the reviews corrected two of its measures (stage 1's
+first-find scorer, and the first lock counted as the first right one). With the knobs off the identity set (the guards
+of v5, v8a-avg and personal-b05, amateur dev ×3, the bench with the page 300 ayahs away, eval-pointer with the page, the
+21 traced replays) equals the build each stage started from byte for byte; the one difference, inside stage 3, is the
+closing-formula fix another session made meanwhile (§34). Each stage was reviewed, and what its review found was fixed
+and measured again.
+
+| stage | its best numbers | where its gate failed | state |
+|---|---|---|---|
+| 1. first find (§32) | wrong word shown before the first right lock 10.9 → 3.3 s; relocation with the right page 1.5–2.3 → 1.4 s | onset → first right word Locked 2.62 → 2.73 s; h1a and h1b never found; page 300 ayahs away −2.0 pt; ayah starts shown in a word's second half 14 → 3 of 36 at lead 0, 18 → 7 of 35 at 0.185 s (bar 5%) | off |
+| 2a. quiet guard (§33) | personal-b05: pause moves 17 → 3, Drifting there 4.2 → 0 s (stepped level 10.6 → 0), loud noise within 2 words, pro guards held | amateur dev −1.7 / −1.4 pt (bar −0.5); v8a-avg at a fixed 3.0: 25 pause moves (bar 13) | off |
+| 2b. measured blank offset | amateur dev +5.2 / +4.5 pt; pitch, tempo and level copies 0.93–1.00 of their original | words elsewhere 13 / 28 (bars 8, 20); the first right lock no sooner (10.56 s); more false locks in music and voices (and reversed speech, v8a-avg); more silences run ahead; a remembered d near 0 delays r4 1.9 s | off |
+| 2c. timing kinds | equal an independent reading of the tags; the rest of the reference unchanged | passed | in data/ref.json |
+| 2d. the reader's tempo | the beat within 4% at Abdal's and the user's pace, slower copies within 10% | faster copies 14–18% high (bar 10) | off; on with plans |
+| 3. the plan (§34) | held letters run past in 0–0.3% of their frames (old-live 9–15%); next word entered +0.04–0.08 s (+0.40–0.48); the last 0.48 s before a stop 1% in the next word (11–15%) | one restart in 21 moves forward before the next message; frames stepping back for v5 and v8a-avg; 2 words entered in the user's pauses with the quiet guard on | off; the lead at holds off; the ghunnah window off with the stage (it passed its own criteria); Paused at holds dropped |
+| 4. the display (§35) | held letters a word ahead 0.6% (14%); the user's recordings: flips 4.23 → 2.04 and moves back 6.27 → 2.49 a minute, word changes in pauses 29 → 18 (with the quiet guard 16 → 5); quran-eg draws as qv-motion to 0.0001 word | next word entered +0.27–0.28 s against the player's +0.08 (bar +0.13); the dev recording +0.52 s (bar +0.45) and 19% two words behind (bar 13); Abdal's pauses at 0.14 s; the drift bench's silences and pace; ayah starts drawn in the first half 66% (bar 90); dim in 1.29% of sounding frames (bar 1); live-log excursions unchanged | quran-eg's defaults draw today's pointer |
+
+**What is on.** Nothing that changes what the tracker says or how the pointer is drawn. Live, as additions that cost
+nothing until asked for: the timing kinds in data/ref.json (read only by plans and by knobs that stay off); quran-eg's
+`"by":"reader"` on the words on screen; `{"want":{"plans":..,"voice":..}}`, with which a client asks `qv listen` for
+plans (the reader's tempo then learned and kept in `--state`) and the voice level, and which older listeners pass over;
+the `replan` and `voice` messages, which older clients pass over; Voice › Motion's settings, whose defaults ask for
+nothing. By its own criteria the ghunnah window passed; the letter rule and the quiet guard are the nearest misses.
+
+**Left to the user's eyes** (§35's last gate), by settings on one listener of this build: tajweed timing on and off, the
+wait at stale word ends (550 / 800 ms / off), strict or timed release, dim 35% / 100%, step back on and off. The quiet
+guard is reached only through the environment quran-eg starts `qv listen` in (`QV_X_QUIET=1 QV_X_LEVEL_HOLD=0.02`), and
+§34 found the plan fit for use only with it. Every gate's personal model was runs/personal-b05; the listener has run
+runs/personal-p1 since 21 Nov ~08:50, which no stage measured.
+
+**The final tree**: qv-track's 62 tests, qv-motion's 29, qv-audio's 9, qv-text's 2 and quran-eg's 289 (qcf-glyphs, which
+needs its fixture fonts, left out) pass; qv-web and qv-ext, which the build did not touch, compile for wasm32.
+
+**Next**, from the failures: the first place decided by evidence, a page-restricted alignment of the phones since the
+onset scored against the rest of the Quran (§32); a test that a sound is recitation before the offset learns from it or
+the filter follows its phones in a pause (v8a-avg's room locks; music, voices), and the quiet rules' amateur cost taken
+apart rule by rule (§33); beat samples finer than a frame, for faster readers; the plan's repeat slice; a catch-up
+within the calm bars, and the pause after an unheld last letter (§34, §35). Deferred by the plan: background
+self-enrollment (it needs 2b's offset and the state file, and a new held-out recording: 1795167028 and 1795171031 are
+spent); the mel-axis warp in training; the reference fixes that change what the tracker reads (waw al-jamāʿa's madd, the
+muqattaʿat names, 72 words of waw and dagger alif phonemized without the w); held letters placed by the glyphs' colour
+runs; pointing at a surah's basmala line.
+
+## 37. Run E: noise where far microphones lose speech, half the utterances at their own pace, a seeded resume *(21 Nov; built, not run)*
+
+Fable's design for the run after D. Run D was cut by a Colab disconnect at step 2000; davg, the mean of its checkpoints
+1000/1500/2000 (md5 11fa63f7), is the new generic base and run E's start. Far-microphone and phone robustness first, then
+the cold start (davg's first lock on 2:1 takes 7.5–8.1 s against v8d-avg's 0.9–4.4), then the pace mixture; a fixed seed
+and a schedule by step, so a run cut by Colab resumes where it was.
+
+**What the far-microphone analysis found** (its numbers, not measured again here).
+- The user's far and quiet sessions miss on noise in 1.2–3.4 kHz: speech over floor there is 7.8 dB in r4, 11 in r5, 16
+  in k1, 19.5 in s1 (tlog median 22.1). Their recordings have no reverb and no clipping, and their EQ alone costs
+  nothing (CTC loss per unit 1.68–1.73 against 1.716 on the good cuts), so run E does no reverb, codec, low-cut or EQ
+  work.
+- `room_augment`'s noise teaches nothing: at 5–20 dB the loss stays at 1.51–1.68. It is dark (18–74% of its power under
+  500 Hz; white and pink noise through the fbank's pre-emphasis have 0.1–1%, the recordings' own floors 0.4–20%) and
+  smooth (power jittered by ±40%, where recorded noise varies as Exp(1) in the low bands). Real pink frames at 8 dB cost
+  2.34. It never reaches tlog (82% of the planned hours).
+- VTLP warps the whole mel axis, so 4.8–5.9 kHz is read from the bins above the band limit. Level-matched, those bins
+  sit far off the scale for quiet clips; `room_augment` sets its noise by them and buries 10.5% of the room-augmented
+  studio clips under a +3 wall that keeps its labels, and half of all clips gain energy at 4.8–5.9 kHz.
+- Shard 00050 is limited by its labels (53% of its clips in a bad mode; 54 of 60 unexplained bad clips match nothing in
+  the Quran): its gate is non-regression only. Run D fetched about 35 of 73 phone shards (curl failed without a trace),
+  and the shards follow surah order, so whole surah ranges had no phone voice.
+- 13–33% of r4's gap and 37–58% of s1's stay after matched channel and noise (soft, breathy reading): the personal
+  model's part.
+
+**The knobs** (each off by default; run E's values).
+- `--mic-noise 0.5,5,20`: half of the utterances of every source, tlog and learners included, get stationary noise that
+  brings them down to a 1.2–3.4 kHz contrast drawn from 5–20 dB, on the analysis' own scale (`contrast`: speech rows
+  against floor rows; r4 7.8, s1 19.5, tlog median 22.1 and 5th percentile 8.6), found by bisection; an utterance
+  already under its draw gets next to none: it is a real noisy example as it is, and a draw relative to the clip's own
+  contrast would push 10–19% of the phone items under 5 dB. Two thirds of the draws are 5–15 dB, 19% under r4's level
+  and none under 5 dB, where consonants vanish while the labels stay (davg on 240 recognised dev clips: 20% of the units
+  wrong clean, 29% at 7.8 dB, 39% at 5 dB, where 14% of the clips are past 60%). The top is 20, not 25: a draw over 20
+  does nothing to most phone clips (median 22.1) and costs davg 0.03 nats where it lands; with it 35% of the phone items
+  change by 3 dB or more and 20% are brought under 12 dB (31% and 16% with 25). The analysis' table of noise costs "at
+  8 and 19.5 dB" used the whole voice band's contrast: on this scale those clips are at 3.5 and 10 dB. A band SNR (speech's 1.2–3.4 kHz power over the noise's, the first
+  build's measure) lands lower on phone clips, whose own floor is part of their speech level: 80% of the noised tlog
+  items in 5–15 dB, 6% under 5. The noise is made as a waveform from uniform white noise (pink: one-pole sections every
+  3x from 8 Hz with a zero √3 above each, within 0.8 dB of 1/f; brown, fan, hiss and hum with `noise_shape`'s kinds and
+  draws) and passed through the features' own front end (`to_16k`'s band limit, then the fbank), so its spectrum, band
+  edge and fluctuation are a recording's. Its level drifts by up to ±0.35 nats; it goes through `room_augment`'s device
+  when the item has one (its response, nothing from its cutoff up) and adds to the power of every bin with no ceiling:
+  noise only adds power, and a +3 ceiling turned loud noise into constant rows. No brighter kind: the user's floors look
+  30–290 times stronger above 3.4 kHz than in 1.2–3.4 kHz only as a mean over the quietest frames, 2–8% of which are
+  sibilants and breaths next to speech; the median floor frame has 0.5–0.9 times, darker than every kind (1.1 to 3.4: pink
+  1.9, hiss 3.4; phone floors 1.3). Bin 72 at z +5 to +7 in the user's pauses is the empty top band lifted by the level
+  match (the f32 floor alone gives +3.5 to +6.0 there), which no noise kind makes: it belongs to the deferred change to
+  the bins above 5.9 kHz, below. The noise comes after VTLP and `room_augment`
+  and before the gain, and with `--level-match` every noised utterance is level-matched again (noise had left augmented
+  clips a median 7.6 dB louder than the listener would). Half of the clips stay clean for Abdal and the onsets.
+- `--vtlp-inband`: VTLP moves only the bins under 5.9 kHz, read from under it. A bug fix behind a flag for the identity
+  tests and enroll; the default flips once run E passes.
+- `--tempo 0.8,2.0 --tempo-keep 0.3`: one draw per utterance, 30% at 1.0x and the rest even over 0.8–2.0x. The items
+  `--tempo-keep-words` keeps (11% of the studio and 23% of the phone items: 46% of phone clips have at most 5 words) and
+  those the fit check sends back to 1.0x (14% of the phone draws over 1.75x) come on top: on the local shards 38% / 49%
+  at 1.0x, 31% / 24% faster than 1.4x and 13% / 10% faster than 1.75x (studio / phone), about a half, a quarter and a
+  tenth for the run (run D drew 0.7–2.0 evenly: 46% over 1.4x; `--tempo-keep 0.5` gave 62% at 1.0x and 7.5% over 1.75x).
+  Fast reading at the Abdal-safe offset 2.0 without davg's loss at 1.0x.
+- `--tempo-keep-words 5`: an item whose first labelled utterance has at most 5 words and nothing heard before it stays
+  at 1.0x. That is every opening (2:1 is one word of 6.6–14.5 s, so a rule by duration would miss it), alone or as the
+  whole prefix of its ayah 2, which had left 4–5% of the openings' labelled appearances stretched; short ayahs after a
+  heard tail still get fast copies. Words come from the reference, per utterance.
+- `--seed 5`: the backend is seeded before each step's forward (dropout), each step's attention masks, each epoch's plan
+  and each batch's augmentation draw from streams of (seed, purpose, index), and every checkpoint keeps the model and
+  the AdamW state of its step (ckpt-<step>.bpk; optim-<step>.bpk, 85 MB, the two latest kept). A resume reads the step
+  file and then the files named for that step, so a run cut while saving, or a Drive folder that lost its last uploads,
+  resumes from one whole checkpoint or stops on the missing file, never from a mix. A step file without its model is an
+  error for every run (it had trained from random weights). A resume plans and skips the batches before its step, so it
+  continues the epoch. On CUDA expect close repeats, not exact ones.
+- The onset line ends with insertions per onset and first units substituted, per reciter; the fields before them parse
+  as they did.
+- Run E passes `--steps 3600` and no `--anneal-hours`: the rate is a function of the step (2% of the peak at 3600), and
+  `--max-hours 3.4` is only a session's stop. The model is the mean of checkpoints 2700–3600.
+- Data (`scripts/colab/run-e.sh`): every download logged with its HTTP code, bytes and speed, checked against the
+  listing's size and fetched twice more if missing, and no training on fewer than 73 phone shards; all 73 at every 2nd
+  row (about 455 h, 327 h after the pace filter: run D's volume with every surah); letter-only openings (2:1 and the
+  like, 42:2) get a pace window of 0.10–1.5 s per unit (the old one dropped 173 of the 204 in the local shards, the new
+  one 18). Professional and dev features are cached in Drive by the key of what prep reads; runs/e must carry this run's
+  run.json and the first start's manifest (features and pace filter), or the script refuses to resume.
+- The script does not trust Drive: a write reaches it after the runtime is gone only if it was flushed (`build` and
+  `cache` end by saying to run `drive.flush_and_unmount()`), so the binary's .ok holds its sha256 and every start
+  compares the cached features with their .ok counts; it checks room for the stage and the trash its replaced files
+  leave, and that a rename over a file works. The binary's key is what the build reads, so a script or doc fix keeps it.
+  A resume checks its step's files before the 35 minutes of phone prep, and a session at step 3600 only averages and
+  scores. A guard that cannot score says so and runs again next session; the step-2100 guard measures the onsets on the
+  mean of 1500–2100 with `--onset-only`. A trainer that fails is staged with the end of train.out, not as a time stop.
+- Not in run E: a blank prior (§21.1's bonus failed; a prior moves the 2.0/2.5/3.0 grid every baseline is paired on, and
+  the offset can be baked afterwards) and zeroing the bins above 5.9 kHz (0.11–0.15 nats on the user's cuts, but it
+  needs the same change at inference and would invalidate the frozen evaluation binaries).
+
+**Checked before any GPU time** (CPU, flex).
+- With every new knob at its default, run D's batches hash as before (FNV over audio, lengths, targets, loss starts,
+  clips and the stream after each batch; with mixing and with the legacy context step, room augmentation, mumbling,
+  level matching, tempo 0.7–2.0; recorded before the change). VTLP without its option equals the old code bit for bit.
+- Seeded resume: 50 steps straight against a run resumed at step 25 from ckpt-25 and optim-25 alone: model.bpk and
+  ckpt-50 byte-identical, the same logged loss and evaluations. A step file without ckpt-<step>, optim-<step> or
+  (unseeded) model.bpk stops the run with an error.
+- The VTLP walls in Rust: 87 of 200 synthetic quiet-heavy studio clips warped by 1.12 over the whole axis come out of
+  `room_augment` as walls (voice-band p10 and p95 within 6 dB), none warped in band.
+- The noise is the hard kind. Front-end pink rows mixed into the 240 recognised dev clips at the analysis' voice-band
+  contrast cost davg 1.65 / 0.97 nats per unit at 8 / 19.5 dB (clean 0.82; the analysis' real pink frames 1.61 / 0.96;
+  the first build's Gamma(K) rows of a spectrum 1.24 / 0.89, what the smooth noise costs); run E's random kinds 1.67 /
+  0.97. Their fluctuation is real pink's: K 1.0–2.1 at 310–2760 Hz (real 1.1–2.4), correlation with the next band
+  0.74–0.37 (0.70–0.32), with the next frame 0.17–0.24 (0.15–0.18). Rows made band by band missed exactly that: the
+  fbank correlates neighbouring bands (0.25–0.71), hardly frames (0.13–0.20), and its K under 1.6 kHz is 1.3–1.7, not 1.
+  `mic_noise` lands the 240 clips on the contrast asked for (medians 5.0 / 7.8 / 12.0 / 15.0 / 20.0 dB, measured as the
+  analysis measures it), where davg loses 1.42 / 1.09 / 0.92 / 0.88 / 0.85.
+- The band edge is a recording's: in noise-dominated frames bin 71 sits 0.88 nats under bin 70 (the user's quiet frames
+  0.97–1.09, phone floors 0.78; the first build's 0.0, before a 46 dB drop to bin 72), and bin 72, which the first build
+  left at the floor, carries the noise as the front end passes it. No noised studio or phone clip has a bin held at one
+  value over a quarter of its frames; values over +3 in a quarter of the frames appear in bins 0–1 of 12% of the clips
+  at 5 dB, as in 10% of clean phone clips.
+- The Colab script on a mock (fake Hugging Face, Drive and qv): build, cache, a first session cut at a time stop, a
+  resume on a fresh VM to the post, a session at step 3600, and the failures above (a feature file or binary that never
+  reached Drive, a full Drive, a missing optimizer state, a trainer that fails at resume or crashes, scoring or onsets
+  failing beside the trainer, a failing step of the script, a guard stop) each stop or carry on as described, with a
+  stage line.
+
+## 38. Run F: pauses asked to be blank, long gaps and breaths, 160 ms chunks beside 320 ms *(22 Nov; built, not run)*
+
+Live, the follower runs ahead in the reader's pauses: on the user's recordings run E's listener locks the next ayah's
+first word during the breath before it (12 Locked reports inside pauses of 1.2 s or more; pause creep 24). The app-side
+gates cannot stop it without losing real words (§33's quiet guard failed its amateur gate), and the onset jump fires on
+the first confident phone after a breath (§26). A design review found the cause in training.
+
+**The cause.**
+- Run E passes no `--free-edges` (scripts/kaggle/run-e.sh), so every item is strict: `Layout::model_frames` returns one
+  clip `from..n` and `own_ctc` asks for blank only outside clips, so no pause frame was ever asked to be blank. With
+  `--context 0.4,2,6` the gaps of 0.2-1.6 s sit inside the CTC stretch, where the next ayah's first units emitted early
+  are a legal alignment, as they are in the post pause.
+- A pause is never a breath: `Silence` is the clip's quietest stretch, and `mic_noise` fills it with noise that nothing
+  labels blank.
+- Free edges made phone clips' pauses blank in v8c, but they also taught units on edge noise (pause moves on the user's
+  recordings 31/14 against v8a-avg's 2/1; v8d without them 2/0), so run F keeps the items strict and adds the blank cost
+  beside their stretch.
+
+**Reproduced offline** (`qv train --pause-stats 1000,200`: a model streaming 8/8 on batches 1000-1199 of seed 6, made as
+run F makes them, which no run below trains on; the local shards: data/feats-c's 16 professional shards twice, 27 phone
+shards and dev 68, run E's pace filter; 4,045 items). Run E's average hears a unit likelier than blank on 0.29% of the
+165,495 frames run F asks to be blank: 0.41% in the last 0.48 s before a clip, 0.28% earlier, 0.23% after the utterance;
+the mean P(non-blank) there is 3.25%, and 8.0% of the 2,890 items with pauses have such a frame. Per frame it is small,
+per pause it is one in twelve, and the most where the next ayah starts, where one confident phone moves the pointer. On
+run E's own pauses (its flags with the ranges computed: no long gaps or breaths, post pauses up to 1 s; 4,403 items, 13.3
+blank frames per item) it is 0.35% of 58,557 frames, 0.43% before a clip and 5.5% of the items: the bug is there in the
+pauses run E trained on, not only in run F's longer ones.
+
+**The knobs** (each off by default; run F's values). With every one at its default the batches are run E's bit for bit.
+- `--pause-blank 1.0,4`: a strict item keeps its one CTC stretch, and beside it each model frame its pauses own
+  (`Batch::blank`: the frames whose input window, feature frames 4k..4k+7 through the item's tempo, lies inside a pause:
+  `Layout.parts`' pauses with the free branch's k0/k1 arithmetic) adds W = 1.0 times the free-edge pauses' blank cost,
+  -log p(blank), all but the first M = 4 (160 ms) after a labelled clip, so a late last unit is not punished. A gap after
+  an unlabelled tail skips nothing: the CTC already forbids the tail's units there. Free-edge items are unchanged. With
+  it on, the tempo fit check reads a strict item clip by clip, as a free one, so no stretched clip has to put units into
+  its pauses. The loss logged per unit includes the blank cost, and each step line adds `pause x%`: the share of those
+  frames where a unit was likelier than blank.
+- `--gap-long 0.3,160,400,0.1,400,800`: one more draw per gap puts 30% of the gaps at 1.6-4 s and 10% at 4-8 s; 60% stay
+  at `--gap`'s 0.2-1.6 s. A whole pair must still fit in 30 s with its gap, so a few long-gap pairs become tails. 17.6%
+  of the items have a gap of 1.6 s or more (run E 0.4%).
+- `--edge-pause 0.5,300` (run E 100): post pauses of up to 3 s after the ayah's end (a breath, then the floor to the end,
+  all asked to be blank), and pre pauses as long.
+- `--breath 0.5`, per gap after a prefix and per post pause, never in a pre pause, which follows no speech: a breath
+  0.1-0.6 s after the speech before it, 0.25-0.9 s long and cut to its pause (none where 0.25 s does not fit), and in a
+  quarter of the gaps of 1.5 s or more that got one a second, 0.25-0.5 s long, in the gap's last 0.5 s, where the frames
+  are asked to be blank up to the next clip's first owned frame. Each is white noise through the features' own front end
+  (`noise_wave`, `fbank_power`) with its mean spectrum set against the front end's own for white noise: band power per mel
+  bin rising 6 dB/oct up to a peak drawn in 1.0-2.5 kHz and falling 3 dB/oct above it, the front end's band edge kept; a
+  raised-cosine attack of 60-150 ms and decay of 100-250 ms, shortened together on short breaths; and, where the envelope
+  is whole, 1.2-3.4 kHz power 6-22 dB (uniform) under the clip's speech in that band (the mean over the louder half of
+  its frames, ranked as `Silence::of` ranks them). It is added to the pause rows' power right after the item is
+  assembled, before tempo, VTLP, `room_augment` (whose device curve and cutoff, the item's channel when it has one, reach
+  the breath as they reach the rest) and `mic_noise`. Augmented batches only: evaluation and the onset metric keep plain
+  pauses. 34.6% of the items have one.
+- `--chunks 4,8 --lefts 8,16` (the user's wish for less lag): each streaming step draws a chunk and a left context, so
+  run F trains 160 ms chunks beside 320 ms ones, and the listener can later run at 160 ms (mean wait 160 -> 80 ms). The
+  gates stay measured at chunk 8, today's runtime: `Listener.chunk` is 8 in crates/qv/src/infer.rs and stays so; a
+  runtime switch comes after training, with the hand-written runtime checked at chunk 4 then. As an extra measurement
+  after the run, `--eval-chunk 4,16` (chunk 4 with 16 chunks of left context: the same 2.56 s as 8/8) scores dev PER and
+  the onset metric there against 8/8.
+- Unchanged from run E: `--mic-noise 0.5,5,20` and the rest of its recipe; no pause token, no blank prior,
+  `--delay-penalty 0`, nothing inserted inside an utterance.
+- Tools: `--pause-stats FROM,N` (above); `--eval-chunk CHUNK,LEFT` for `--score-out`, `--onset-only` and
+  `--pause-stats` (default 8,8; the evaluations during training keep theirs; the onset line names its chunk).
+
+**Recipe** (scripts/kaggle/run-f.sh: run E's script with these changes). From run E's average (md5 895f986e), `--seed 6
+--steps 3000 --lr 1.5e-4 --warmup 200`, the rate by step (3.7e-5 at step 2100, 3e-6 at 3000), `--eval-every 300
+--keep-ckpts`, run E's data (16 professional shards, all 73 phone shards at every 2nd row, dev 50 and 68, the pace
+filter), the guards at steps 900 and 2100 as run E's. The model is the mean of checkpoints 2100-3000. After it: dev PER
+and head at 8/8 and on the fast dev set, the pause statistic on batches 3000-3199 (which the run never trains on) for
+run E's average and run F's, and dev PER, head and the onset metric at chunk 4 / left 16 against 8/8, with run E's
+average at 4/16 (it never trained at chunk 4). About 1.4 h of T4 at run E's 1.65 s/step (the batches keep their 32,000
+frames; 8% fewer items per batch, the rest pauses) and about 1 h of fetch and prep.
+
+**Checked before any GPU time** (CPU, flex).
+- With every new knob at its default, run D's golden (`batches_replay_run_d`) and run E's (`batches_replay_run_e`: run
+  E's recipe through the seeded loader, augmented and not, recorded before any of this) hold.
+- `strict_pauses_are_blank_ranges`: planned tails, whole pairs, pre and post pauses at 0.8x, 1.0x and 2.0x: every frame of
+  `Batch::blank` hears only a pause (its input window through the stretch), no clip, and starts M frames after the first
+  frame that no longer hears a labelled clip before it; at 1.0x and 2.0x the ranges are every frame a pause owns past the
+  skip. `planned_items_are_built_as_planned` checks the same on every planned item of its corpus and none for free items.
+  `strict_pauses_add_weighted_blank`: the loss is the stretch's CTC plus W times the blank cost over the ranges, per unit
+  and item, the gradient its own (central differences), and without ranges the stretch's CTC alone.
+  `breath_rows_are_shaped` and `breaths_are_placed_in_pauses`: the slopes over an octave on either side of the peak
+  (5-7 dB below, 2-4 dB above), the peak within 15% of the one drawn, the bins above the band edge 20 dB or more under
+  it, the band power asked for, the envelope exactly the raised cosines; breaths only in gaps and post pauses, at the
+  offsets and lengths drawn, the first in half the pauses they fit in, a second in a quarter of the long gaps, the loudest
+  row's 1.2-3.4 kHz power within 3 dB of the level drawn under the speech, every other row bit for bit untouched, no bin
+  of a breath held at one value in a quarter of its frames, none in unaugmented batches.
+- 50 steps on CPU from run E's average on the local shards with run F's flags, but `--max-frames 16000`: at 32,000 the
+  run reached 7.1 GB in its first minute and earlyoom stopped it (the desktop holds about 7 GB). 1.8 s/step (70x
+  realtime), 131 s with two evaluations, 4.1 GB at most. On the same 200 batches as above the pause statistic falls from
+  0.29% to 0.17% of the frames (before a clip 0.41% -> 0.22%, earlier 0.28% -> 0.18%, after the utterance 0.23% -> 0.13%),
+  the mean P(non-blank) from 3.25% to 1.72%, the items with such a frame from 8.0% to 4.4%. The same 50 steps without
+  `--pause-blank` (long gaps and breaths under the CTC stretch alone) reach 0.22%, 0.32% before a clip, 2.47% and 6.2%:
+  the blank cost doubles the fall. Nothing is lost for it: dev 68 at 8/8 PER 56.23 -> 56.19, head 32.2 -> 32.4 (4,969
+  clips), and the onset metric (200 onsets) after a 0.8 s pause 21.5% first units deleted before and after (Khaalid 10.9%
+  both, del:ins 2.38 -> 2.46). At chunk 4 / left 16 run E's average scores PER 56.40, head 30.7, the 50-step model 56.34
+  and 30.6.
+- Seeded resume: the 50 steps straight against a run resumed at step 25 from ckpt-25 and optim-25 alone: ckpt-50 and
+  model.bpk byte-identical, the same logged loss and pause share.
+- `cargo test --release -p qv -p qv-track` passes (qv 37, qv-track 66); `cargo clippy -p qv --all-targets` is clean (the
+  crate's 17 earlier findings fixed without changing behaviour; `room_augment`'s 6.283 and 3.1416 are allowed, not
+  replaced, so earlier runs' batches replay).
+
+**Gates** (local, after the run, at chunk 8): amateur dev at least run E's - 0.5 with the interval's low end above -1.0;
+Abdal at least 95.9 at offsets 2.0, 2.5 and 3.0; the first lock on 2:1 within 1.5 s; pause creep on the user's
+recordings 24 -> 8 or less (Locked 12 -> 3 or less); r4's first lock within 18.6 s. The chunk-4 numbers are measured, not
+gated.
+
+**The personal fine-tune.** `qv enroll` trains through `make_batch` but sets no `Mixing` (its argv has no `--context`,
+`--concat` or `--edge-pause`): no planned pause and no blank cost, its readings' own edges under the strict stretch, so a
+personal model made from run F can unlearn the blank pauses. `qv enroll --pauses` (off) adds run F's pause flags to its
+fine-tune (`enroll::RUN_F_PAUSES`); the personal recipe the user's models came from (the scratchpad's arm.sh, u5's
+recipe at a tempo range) needs the same flags. Both are for after run F passes.
+
+**Before launch** (the user's OK first). The dataset folder: `scripts/colab/bundle.sh data/kaggle/run-f/dataset
+runs/run-e-avg scripts/kaggle/run-f.sh .` (checked into the scratchpad: no file of data/ or runs/ in the source tarball,
+the model at the root), its dataset-metadata.json and the kernel folder as run-f.sh's header gives them, made right
+before pushing so the tarball is the tree that is pushed. The CUDA binary: run E's (bc2880bf2dab) does not fit this
+source (key 88c7cc9a7ab5 for the tree as it is now; any change under Cargo files, crates or vendor changes it);
+`scripts/colab/run-e.sh build` on a CPU runtime makes one under the same key, else run-f.sh builds it on the GPU
+session's clock.

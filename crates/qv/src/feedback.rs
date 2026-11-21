@@ -67,6 +67,7 @@ impl Session {
 
     /// Aligns frames `f0..f1` against words `lo..=hi`, keeps the findings that look like mistakes,
     /// and returns them as a `{"findings":[..]}` message.
+    #[allow(clippy::too_many_arguments)]
     pub fn check(&mut self, chain: &Chain, logp: &[[f32; 36]], energy: &[f32], gate: &[Gate], f0: usize, f1: usize, lo: u32, hi: u32) -> Option<String> {
         // The isti'adha (surah 0) is not mushaf text: nothing to check there.
         if chain.loc[lo as usize].0 == 0 || chain.loc[hi as usize].0 == 0 {
@@ -282,8 +283,7 @@ impl Session {
         let log = std::fs::read_to_string(self.dir.join("log.jsonl")).ok()?;
         log.lines()
             .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-            .filter(|v| v["id"].as_u64() == Some(id))
-            .last()
+            .rfind(|v| v["id"].as_u64() == Some(id))
             .and_then(|v| v["label"].as_str().map(str::to_string))
     }
 }

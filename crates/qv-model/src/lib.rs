@@ -1,8 +1,12 @@
 mod block;
 pub mod ctc;
+mod fast;
+mod kernels;
 mod mask;
 
 pub use block::{BlockState, ConformerBlock, ConformerBlockConfig};
+pub use fast::{FastModel, FastStream};
+pub use kernels::Isa;
 pub use mask::chunk_mask;
 
 use burn::module::Module;

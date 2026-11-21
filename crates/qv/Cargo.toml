@@ -27,3 +27,7 @@ default = ["mic"]
 mic = ["dep:cpal"]
 cuda = ["burn/cuda"]
 vulkan = ["burn/vulkan"]
+# Burn's JIT CPU backend (cubecl-cpu: LLVM, op fusion); `--device cpu`.
+cpu = ["burn/cpu"]
+# Noise reduction ahead of the front end, on trial (QV_X_DENOISE, decoded audio).
+denoise = ["qv-audio/denoise"]

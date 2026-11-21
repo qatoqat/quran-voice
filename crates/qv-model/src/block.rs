@@ -16,9 +16,9 @@ pub struct ConformerBlockConfig {
 
 #[derive(Module, Debug)]
 pub struct Ffn {
-    norm: LayerNorm,
-    w1: Linear,
-    w2: Linear,
+    pub(crate) norm: LayerNorm,
+    pub(crate) w1: Linear,
+    pub(crate) w2: Linear,
 }
 
 impl Ffn {
@@ -38,20 +38,20 @@ pub struct BlockState {
 
 #[derive(Module, Debug)]
 pub struct ConformerBlock {
-    ff1: Ffn,
-    ff2: Ffn,
-    attn_norm: LayerNorm,
-    qkv: Linear,
-    out: Linear,
-    conv_norm: LayerNorm,
-    pw1: Linear,
-    dw: Conv1d,
-    dw_norm: LayerNorm,
-    pw2: Linear,
-    final_norm: LayerNorm,
+    pub(crate) ff1: Ffn,
+    pub(crate) ff2: Ffn,
+    pub(crate) attn_norm: LayerNorm,
+    pub(crate) qkv: Linear,
+    pub(crate) out: Linear,
+    pub(crate) conv_norm: LayerNorm,
+    pub(crate) pw1: Linear,
+    pub(crate) dw: Conv1d,
+    pub(crate) dw_norm: LayerNorm,
+    pub(crate) pw2: Linear,
+    pub(crate) final_norm: LayerNorm,
     drop: Dropout,
-    heads: usize,
-    kernel: usize,
+    pub(crate) heads: usize,
+    pub(crate) kernel: usize,
 }
 
 impl ConformerBlockConfig {

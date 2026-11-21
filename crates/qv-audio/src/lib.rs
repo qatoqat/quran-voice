@@ -1,4 +1,7 @@
+#[cfg(feature = "denoise")]
+pub mod denoise;
 pub mod fbank;
+pub mod level;
 pub mod resample;
 pub mod store;
 
@@ -41,6 +44,10 @@ pub fn decode(source: Box<dyn MediaSource>) -> Result<(Vec<f32>, u32)> {
             Err(Error::DecodeError(_)) => {}
             Err(e) => return Err(e.into()),
         }
+    }
+    #[cfg(feature = "denoise")]
+    if let Some(method) = denoise::from_env() {
+        mono = denoise::apply(&mono, rate, method);
     }
     Ok((mono, rate))
 }

@@ -1,6 +1,7 @@
 use crate::infer::Listener;
 use anyhow::{Context, Result};
 use qv_text::reference::Reference;
+use rayon::prelude::*;
 use qv_track::{Chain, Options, State, Tracker, FRAME_SECS};
 use std::path::{Path, PathBuf};
 
@@ -100,10 +101,8 @@ fn build(sc: &Scenario, folder: &str, cache: &Path, agent: &ureq::Agent) -> Resu
             Piece::Ayahs { surah, from, to, cut } => {
                 for a in *from..=*to {
                     let mut x = fetch(agent, cache, folder, *surah, a)?;
-                    if a == *from {
-                        if let Some(c) = cut {
-                            x.truncate((x.len() as f32 * c) as usize);
-                        }
+                    if a == *from && let Some(c) = cut {
+                        x.truncate((x.len() as f32 * c) as usize);
                     }
                     if noise_next > 0.0 {
                         let rms = (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt();
@@ -126,18 +125,18 @@ fn build(sc: &Scenario, folder: &str, cache: &Path, agent: &ureq::Agent) -> Resu
 }
 
 #[derive(Default)]
-struct Score {
+pub(crate) struct Score {
     /// Frames (and correct frames) outside ayahs whose phonetic text occurs more than once in the
     /// Quran: those cannot be told apart from audio alone.
-    frames_unamb: usize,
-    correct_unamb: usize,
+    pub frames_unamb: usize,
+    pub correct_unamb: usize,
     /// Lag from each continuing ayah's start to the pointer showing it.
     transitions: Vec<f32>,
-    frames: usize,
-    correct: usize,
-    wrong_locked: usize,
-    latencies: Vec<f32>,
-    missed: usize,
+    pub frames: usize,
+    pub correct: usize,
+    pub wrong_locked: usize,
+    pub latencies: Vec<f32>,
+    pub missed: usize,
 }
 
 /// Per 40 ms frame: (surah, ayah, locked) of a pointer, or None.
@@ -219,25 +218,20 @@ pub fn run(run_dir: &Path, reference: &Path, folders: &[String], cache: &Path, o
     evaluate(run_dir, &r, &built, out, visible, dump)
 }
 
-/// Amateur benchmark: readings strung from a held-out tlog shard (see `amateur.rs`).
-pub fn amateur(run_dir: &Path, reference: &Path, parquet: &Path, count: usize, single: bool, out: Option<&PathBuf>, visible: bool, dump: Option<&PathBuf>) -> Result<()> {
-    let r = Reference::load(reference)?;
-    let built = crate::amateur::readings(parquet, count, single)?;
-    evaluate(run_dir, &r, &built, out, visible, dump)
-}
-
 fn evaluate(run_dir: &Path, r: &Reference, built: &[Built], out: Option<&PathBuf>, visible: bool, dump: Option<&PathBuf>) -> Result<()> {
     let listener = Listener::load(run_dir, None)?;
     let mut lines = vec![format!("model {}", run_dir.display())];
-    let (mut all_ok, mut all_frames, mut all_wrong) = (0usize, 0usize, 0usize);
-    let mut all_lat: Vec<f32> = Vec::new();
-    let mut all_missed = 0;
-    let mut all_trans: Vec<f32> = Vec::new();
+    let scores = score_all(&listener, r, built.par_iter(), visible, dump, &mut lines)?;
+    finish(lines, &scores, visible, out)
+}
+
+/// Follows and scores each recording, printing its line (in order) and adding it to `lines`.
+pub(crate) fn score_all<'a>(listener: &Listener, r: &Reference, built: impl IndexedParallelIterator<Item = &'a Built>, visible: bool, dump: Option<&PathBuf>, lines: &mut Vec<String>) -> Result<Vec<Score>> {
     let amb = ambiguous_ayahs(r);
-    let (mut un_ok, mut un_n) = (0usize, 0usize);
     // Stress test for the page prior: the open page is this many ayahs away from the reader.
     let vis_offset: usize = std::env::var("QV_BENCH_VIS_OFFSET").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
-    for b in built {
+    // Recordings are independent: scored in parallel, reported in order.
+    let scored: Vec<Result<(String, Score)>> = built.map(|b| -> Result<(String, Score)> {
         let (audio, truth, folder) = (&b.audio, &b.truth, &b.group);
         let file = format!("{folder}__{}", b.name.replace([' ', ':', '>', '(', ')'], "_"));
         if let Some(d) = dump {
@@ -262,10 +256,10 @@ fn evaluate(run_dir: &Path, r: &Reference, built: &[Built], out: Option<&PathBuf
                     let v = (ch.verse[w0] as usize + vis_offset) % ch.verse_first_word.len();
                     let a = ch.verse_first_word[v.saturating_sub(5)];
                     let b = ch.verse_first_word.get(v + 10).copied().unwrap_or(ch.words() as u32);
-                    tracker.set_visible(a..b);
+                    tracker.set_page(a..b, true);
                 }
             }
-            tracker.push(lp, *e);
+            tracker.push_frame(lp, *e, post.voice[f]);
             shown.push(tracker.current());
         }
         let frames: Vec<Frame> = shown.iter().map(|p| p.map(|p| (p.loc.0, p.loc.1, matches!(p.state, State::Locked | State::Paused | State::Drifting)))).collect();
@@ -287,17 +281,25 @@ fn evaluate(run_dir: &Path, r: &Reference, built: &[Built], out: Option<&PathBuf
             100.0 * s.wrong_locked as f32 / s.frames.max(1) as f32,
             if s.missed > 0 { format!(" | MISSED {}", s.missed) } else { String::new() }
         );
+        Ok((line, s))
+    }).collect();
+    let mut scores = Vec::with_capacity(scored.len());
+    for res in scored {
+        let (line, s) = res?;
         println!("{line}");
         lines.push(line);
-        all_ok += s.correct;
-        all_frames += s.frames;
-        all_wrong += s.wrong_locked;
-        all_lat.extend(&s.latencies);
-        all_missed += s.missed;
-        all_trans.extend(&s.transitions);
-        un_ok += s.correct_unamb;
-        un_n += s.frames_unamb;
+        scores.push(s);
     }
+    Ok(scores)
+}
+
+/// Prints the SUMMARY line over every recording's score and writes all lines to `out`.
+pub(crate) fn finish(mut lines: Vec<String>, scores: &[Score], visible: bool, out: Option<&PathBuf>) -> Result<()> {
+    let sum = |f: fn(&Score) -> usize| scores.iter().map(f).sum::<usize>();
+    let (all_ok, all_frames, all_wrong, all_missed) = (sum(|s| s.correct), sum(|s| s.frames), sum(|s| s.wrong_locked), sum(|s| s.missed));
+    let (un_ok, un_n) = (sum(|s| s.correct_unamb), sum(|s| s.frames_unamb));
+    let mut all_lat: Vec<f32> = scores.iter().flat_map(|s| s.latencies.iter().copied()).collect();
+    let mut all_trans: Vec<f32> = scores.iter().flat_map(|s| s.transitions.iter().copied()).collect();
     let within5 = all_lat.iter().filter(|&&l| l <= 5.0).count() as f32 / (all_lat.len() + all_missed).max(1) as f32;
     all_lat.sort_by(f32::total_cmp);
     let pct = |q: f32| all_lat.get(((all_lat.len() as f32 - 1.0) * q) as usize).copied().unwrap_or(f32::NAN);
