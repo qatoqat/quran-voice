@@ -472,12 +472,13 @@ fn reading(s: State) -> Option<Reading> {
     }
 }
 
-/// The tracker at one display lead over a reading: per frame its word (lead 0 only), its messages, one per 320 ms
-/// block at most, as `qv listen` sends them (`plan::Sender`: the place shown changed, or the plan's seq), and whether
-/// it makes plans (`qv listen` then also sends the voice level).
+/// The tracker at one display lead over a reading: per frame its word (lead 0 only), its messages, one per block of
+/// `block` frames (the listener's step: 320 ms, 160 ms at QV_CHUNK=4) at most, as `qv listen` sends them
+/// (`plan::Sender`: the place shown changed, or the plan's seq), and whether it makes plans (`qv listen` then also
+/// sends the voice level).
 type Tracked = (Vec<f32>, Vec<Msg>, bool);
 
-fn track(ch: &Chain, post: &Posteriors, page: Option<&(dyn Fn(usize) -> Option<std::ops::Range<u32>> + Sync)>, lead: f32) -> Tracked {
+fn track(ch: &Chain, post: &Posteriors, page: Option<&(dyn Fn(usize) -> Option<std::ops::Range<u32>> + Sync)>, lead: f32, block: usize) -> Tracked {
     let mut tracker = Tracker::new(ch.clone(), Options { lead_secs: lead, ..Options::default() });
     let (mut frames, mut msgs) = (Vec::with_capacity(post.logp.len()), Vec::new());
     let (mut last, mut sender): (Option<Pointer>, Sender) = (None, Sender::default());
@@ -490,7 +491,7 @@ fn track(ch: &Chain, post: &Posteriors, page: Option<&(dyn Fn(usize) -> Option<s
         }
         let cur = tracker.current().filter(|p| p.loc.0 > 0 && p.state != State::Searching);
         frames.push(cur.map_or(f32::NAN, |p| p.word as f32 + ((f32::from(p.letter) + 0.5) / f32::from(ch.word_letters(p.word).max(1))).min(0.95)));
-        if f % 8 == 7
+        if f % block == block - 1
             && let Some(out) = sender.block(last.take(), tracker.plan())
         {
             let t = (f + 1) as f32 * FRAME_SECS;
@@ -1083,7 +1084,7 @@ pub fn run(a: HoldArgs) -> Result<()> {
                 Some(ch.verse_first_word[v.saturating_sub(5)]..ch.verse_first_word.get(v + 10).copied().unwrap_or(ch.words() as u32))
             };
             let page: Option<&(dyn Fn(usize) -> Option<std::ops::Range<u32>> + Sync)> = if src.page { Some(&page) } else { None };
-            let runs: Vec<Tracked> = std::iter::once(0.0).chain(regimes.iter().copied()).collect::<Vec<f32>>().par_iter().map(|&lead| track(&ch, &post, page, lead)).collect();
+            let runs: Vec<Tracked> = std::iter::once(0.0).chain(regimes.iter().copied()).collect::<Vec<f32>>().par_iter().map(|&lead| track(&ch, &post, page, lead, listener.chunk)).collect();
             let (frames, msgs0, _) = &runs[0];
             // The tracker's word at a frame is what it had decided by that frame's start.
             let tracked: Vec<f32> = std::iter::once(f32::NAN).chain(frames[..n.saturating_sub(1)].iter().copied()).collect();

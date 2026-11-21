@@ -66,22 +66,28 @@ impl Session {
     }
 
     /// Aligns frames `f0..f1` against words `lo..=hi`, keeps the findings that look like mistakes,
-    /// and returns them as a `{"findings":[..]}` message.
+    /// and returns them as a `{"findings":[..]}` message. `logp`, `energy` and `gate` start at frame `base` (`qv listen`
+    /// keeps the last minutes of a session); `f0`, `f1` and the times in the findings count from the session's start.
     #[allow(clippy::too_many_arguments)]
-    pub fn check(&mut self, chain: &Chain, logp: &[[f32; 36]], energy: &[f32], gate: &[Gate], f0: usize, f1: usize, lo: u32, hi: u32) -> Option<String> {
+    pub fn check(&mut self, chain: &Chain, logp: &[[f32; 36]], energy: &[f32], gate: &[Gate], base: usize, f0: usize, f1: usize, lo: u32, hi: u32) -> Option<String> {
         // The isti'adha (surah 0) is not mushaf text: nothing to check there.
         if chain.loc[lo as usize].0 == 0 || chain.loc[hi as usize].0 == 0 {
             return None;
         }
+        // A stretch reaching back before the frames kept would start where they do; the listener keeps far more than
+        // a check reads (its window), so this never cuts one.
+        let f0 = f0.max(base);
         if hi < lo || hi - lo > 60 || f1 <= f0 {
             return None;
         }
+        // Indices into the frames kept.
+        let (l0, l1) = (f0 - base, f1 - base);
         let from = chain.word_start[lo as usize] as usize;
         let to = chain.word_start.get(hi as usize + 1).map_or(chain.len(), |&x| x as usize);
-        let frames = &logp[f0..f1.min(logp.len())];
+        let frames = &logp[l0..l1.min(logp.len())];
         let stretch = (f0 as f32 * FRAME, f1 as f32 * FRAME, lo, hi);
         let spans = viterbi(chain, frames, from, to);
-        let en = &energy[f0..f1.min(energy.len())];
+        let en = &energy[l0..l1.min(energy.len())];
         let (found, h) = check_with_energy(chain, frames, &spans, self.harakah, Some(en));
         let sample = madd_sample(chain, &spans, Some(en));
         let med = |v: &[f32]| {
@@ -101,17 +107,20 @@ impl Session {
         let gains = edit_gains(chain, frames, from, to);
         // Noise gate (DESIGN §18.2): a finding needs a clean context, an agreeing tracker, enough SNR
         // and speech-like spectral flatness around the word; otherwise noise reads as "mistake".
-        let all_e: Vec<f32> = energy[f0.saturating_sub(250)..f1.min(energy.len())].to_vec();
+        // The noise floor reads 10 s before the stretch too (the farthest any check looks back), from the first frame
+        // kept at most.
+        let all_e: Vec<f32> = energy[l0.saturating_sub(250)..l1.min(energy.len())].to_vec();
         let mut sorted = all_e.clone();
         sorted.sort_by(f32::total_cmp);
         let noise_floor = sorted.get(sorted.len() / 10).copied().unwrap_or(f32::MIN);
-        let voiced_flat: Vec<f32> = (f0..f1.min(gate.len())).filter(|&f| energy[f] > noise_floor + 2.8).map(|f| gate[f].flatness).collect();
+        let voiced_flat: Vec<f32> = (l0..l1.min(gate.len())).filter(|&f| energy[f] > noise_floor + 2.8).map(|f| gate[f].flatness).collect();
         let mut vf = voiced_flat.clone();
         vf.sort_by(f32::total_cmp);
         let flat_med = vf.get(vf.len() / 2).copied().unwrap_or(0.0);
+        // A word's frames, as indices into the frames kept.
         let word_frames = |w: u32| -> Option<(usize, usize)> {
             let ss: Vec<_> = spans.iter().filter(|s| chain.word[s.pos] == w).collect();
-            Some((f0 + ss.first()?.start, f0 + ss.last().map(|s| s.start + s.frames)?))
+            Some((l0 + ss.first()?.start, l0 + ss.last().map(|s| s.start + s.frames)?))
         };
         let passes_gate = |w: u32, strict_ctx: bool| -> bool {
             let Some((a, b)) = word_frames(w) else { return false };
@@ -236,11 +245,13 @@ impl Session {
     }
 
     /// `{"replay":id}` → `{"clip":id,"wav":"<base64>"}`; `{"feedback":{"id":n,"label":"false_positive"|"confirmed"|"undo"}}`.
-    pub fn handle(&mut self, msg: &str, samples: &[f32]) -> Option<String> {
+    /// `samples` start at the session's sample `at`: `qv listen` keeps the last minutes, so a finding asked for later
+    /// than that gets the part of its clip still kept (none, at worst), and no stretch for training.
+    pub fn handle(&mut self, msg: &str, samples: &[f32], at: usize) -> Option<String> {
         let v: serde_json::Value = serde_json::from_str(msg).ok()?;
         if let Some(id) = v.get("replay").and_then(|x| x.as_u64()) {
             let f = self.flags.iter().find(|f| f.id as u64 == id)?;
-            let wav = clip_wav(samples, f.t0 - 0.5, f.t1 + 0.5);
+            let wav = clip_wav(samples, at, f.t0 - 0.5, f.t1 + 0.5);
             return Some(format!(r#"{{"clip":{id},"wav":"{}"}}"#, base64(&wav)));
         }
         let fb = v.get("feedback")?;
@@ -250,12 +261,15 @@ impl Session {
         std::fs::create_dir_all(&self.dir).ok()?;
         let clip = self.dir.join(format!("{id}.wav"));
         if !clip.exists() {
-            std::fs::write(&clip, clip_wav(samples, f.t0 - 1.5, f.t1 + 1.5)).ok()?;
+            std::fs::write(&clip, clip_wav(samples, at, f.t0 - 1.5, f.t1 + 1.5)).ok()?;
             std::fs::write(self.dir.join(format!("{id}.json")), &f.json).ok()?;
-            // The whole stretch (pause to pause, whole words) is what a training example needs.
+            // The whole stretch (pause to pause, whole words) is what a training example needs; one whose start is no
+            // longer kept would not hold its words, and is left out (`export` passes over a finding without one).
             let (s0, s1, lo, hi) = f.stretch;
-            std::fs::write(self.dir.join(format!("{id}.stretch.wav")), clip_wav(samples, s0, s1)).ok()?;
-            std::fs::write(self.dir.join(format!("{id}.stretch.json")), format!(r#"{{"lo":{lo},"hi":{hi}}}"#)).ok()?;
+            if sample(s0) >= at {
+                std::fs::write(self.dir.join(format!("{id}.stretch.wav")), clip_wav(samples, at, s0, s1)).ok()?;
+                std::fs::write(self.dir.join(format!("{id}.stretch.json")), format!(r#"{{"lo":{lo},"hi":{hi}}}"#)).ok()?;
+            }
         }
         let (kind, prev) = (f.kind.clone(), self.last_label(id));
         let entry = self.prior.entry(kind).or_default();
@@ -290,15 +304,31 @@ impl Session {
 
 /// 16 kHz mono 16-bit WAV bytes.
 pub fn wav16(samples: &[f32]) -> Vec<u8> {
-    clip_wav(samples, 0.0, samples.len() as f32 / 16000.0)
+    clip_wav(samples, 0, 0.0, samples.len() as f32 / 16000.0)
 }
 
-fn clip_wav(samples: &[f32], t0: f32, t1: f32) -> Vec<u8> {
-    let a = ((t0.max(0.0)) * 16000.0) as usize;
-    let b = ((t1 * 16000.0) as usize).min(samples.len()).max(a);
-    let pcm: Vec<i16> = samples[a.min(samples.len())..b].iter().map(|v| (v.clamp(-1.0, 1.0) * 32767.0) as i16).collect();
-    let data = pcm.len() as u32 * 2;
-    let mut w = Vec::with_capacity(44 + data as usize);
+/// The sample at `t` s, as a clip starts.
+fn sample(t: f32) -> usize {
+    (t.max(0.0) * 16000.0) as usize
+}
+
+/// Seconds `t0..t1` of the session from `samples`, which start at its sample `at`: a clip reaching before them starts
+/// where they do.
+fn clip_wav(samples: &[f32], at: usize, t0: f32, t1: f32) -> Vec<u8> {
+    let end = at + samples.len();
+    let a = sample(t0);
+    let b = ((t1 * 16000.0) as usize).min(end).max(a);
+    let pcm = pcm16(&samples[a.clamp(at, end) - at..b.clamp(at, end) - at]);
+    let mut w = Vec::with_capacity(44 + pcm.len());
+    w.extend(wav_header(pcm.len() / 2));
+    w.extend(pcm);
+    w
+}
+
+/// The 44 bytes before `n` samples of 16 kHz mono 16-bit PCM.
+pub fn wav_header(n: usize) -> Vec<u8> {
+    let data = n as u32 * 2;
+    let mut w = Vec::with_capacity(44);
     w.extend_from_slice(b"RIFF");
     w.extend_from_slice(&(36 + data).to_le_bytes());
     w.extend_from_slice(b"WAVEfmt ");
@@ -311,10 +341,12 @@ fn clip_wav(samples: &[f32], t0: f32, t1: f32) -> Vec<u8> {
     w.extend_from_slice(&16u16.to_le_bytes());
     w.extend_from_slice(b"data");
     w.extend_from_slice(&data.to_le_bytes());
-    for s in pcm {
-        w.extend_from_slice(&s.to_le_bytes());
-    }
     w
+}
+
+/// `samples` as 16-bit PCM, as a WAV's data holds them.
+pub fn pcm16(samples: &[f32]) -> Vec<u8> {
+    samples.iter().flat_map(|v| ((v.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes()).collect()
 }
 
 fn base64(bytes: &[u8]) -> String {
@@ -368,4 +400,21 @@ pub fn export(root: &Path, reference: &qv_text::reference::Reference, out: &Path
     }
     w.finish()?;
     Ok(n)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_clip_from_the_last_minutes_is_the_sessions_clip_or_what_is_kept_of_it() {
+        let x: Vec<f32> = (0..64000).map(|i| ((i % 2000) as f32 / 1000.0 - 1.0) * 0.9).collect();
+        let (at, kept) = (20000, &x[20000..]);
+        assert_eq!(clip_wav(kept, at, 1.5, 2.25), clip_wav(&x, 0, 1.5, 2.25), "inside what is kept");
+        assert_eq!(clip_wav(kept, at, 3.5, 5.0), clip_wav(&x, 0, 3.5, 5.0), "past the end: to the end");
+        assert_eq!(clip_wav(kept, at, 0.5, 2.25), clip_wav(&x, 0, 1.25, 2.25), "from where the samples kept start");
+        assert_eq!(clip_wav(kept, at, 0.25, 1.0), wav_header(0), "all of it gone");
+        assert_eq!(clip_wav(kept, at, 4.5, 5.0), wav_header(0), "all of it to come");
+        assert_eq!(wav16(&x), [wav_header(x.len()), pcm16(&x)].concat());
+    }
 }

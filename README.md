@@ -299,4 +299,10 @@ settings use them; older listeners pass the message over).
 `QV_X_TEMPO` on (or plans asked for), the blank offset per model file and input device and the reader's tempo: numbers
 only, never audio.
 
+`qv listen` holds the last 3 minutes of a session in memory (its checks read 40 s back at most; a finding's replay
+clip stays whole for 2.5 minutes after it) and `--save` appends to its WAV every 5 s. `qv listen --chunk 4` steps the
+model every 160 ms instead of 320 ms, with the same 2.56 s of left context, for models trained on both steps (run F's
+`--chunks 4,8`); `QV_CHUNK=4` does the same for every other command's streaming listener, while the forced-alignment
+fixtures stay at 8.
+
 Data under `data/` and runs under `runs/` are gitignored. The Quran text and anything derived from it come from Quran Foundation Content Sync and are not redistributed.

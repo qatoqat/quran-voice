@@ -1,12 +1,13 @@
-use crate::infer::{Listener, frame_energy, frame_voice};
+use crate::infer::{CLASSES, Listener, frame_energy, frame_voice};
 use crate::mic::{self, Chunk, Device, Lag, News, Stall, Status};
 use anyhow::Result;
 use qv_audio::fbank::{Fbank, N_MELS};
 use qv_audio::level::{self, Level};
 use qv_text::reference::Reference;
-use crate::feedback::{Gate, Session};
+use crate::feedback::{Gate, Session, pcm16, wav_header};
 use qv_track::plan::{Out, Plan, Sender};
 use qv_track::{Chain, Options, Pointer, State, Tracker, timing};
+use std::io::{Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -27,6 +28,17 @@ type Clients = Arc<Mutex<Hub>>;
 const SPIKE_DELAY: f32 = 0.08;
 /// How long a page may take over its WebSocket handshake.
 const HANDSHAKE: Duration = Duration::from_secs(2);
+/// What the decode loop keeps of the session (`Recent`), in 40 ms frames: the last 3 min behind the newest frame
+/// decoded, let go 30 s at a time. The look-backs, from the frame being decoded: a check (`Session::check`) reads its
+/// stretch, at most 752 frames (long ones are checked in 30 s pieces), gates up to 12 frames and the noise floor 250
+/// frames before the stretch: 1001 frames, 40 s. The model step reads rows from the frame on (its `chunk · left` frames
+/// of left context are in `FastStream`'s caches, not read again), as do `frame_energy`, the flatness and `frame_voice`;
+/// the voice levels go out from the first frame not yet sent, the filterbank reads from the next row's start, `--save`
+/// the last 5 s, and `arrivals` counts samples from the session's start. Only a finding's replay and feedback clips
+/// reach further, whenever the reader asks: they are whole for at least 2.5 min after the finding, later cut to what
+/// is kept.
+const KEEP: usize = 4500;
+const SLACK: usize = 750;
 
 /// Each handshake runs on a thread of its own, so that a client that says nothing holds up no other.
 fn serve(port: u16, clients: Clients) -> Result<()> {
@@ -118,8 +130,8 @@ fn broadcast(clients: &Clients, msgs: &[String]) {
 }
 
 /// Broadcasts `msg` and handles page messages: `{"visible":[..]}`, `{"want":{..}}` (which sets `voice` when the voice
-/// level is asked for), `{"replay":id}`, `{"feedback":{..}}`.
-fn exchange(clients: &Clients, tracker: &mut Tracker, session: &mut Session, samples: &[f32], voice: &mut bool, msg: Option<String>) {
+/// level is asked for), `{"replay":id}`, `{"feedback":{..}}` (from `samples`, which start at the session's sample `at`).
+fn exchange(clients: &Clients, tracker: &mut Tracker, session: &mut Session, samples: &[f32], at: usize, voice: &mut bool, msg: Option<String>) {
     clients.lock().unwrap().clients.retain_mut(|ws| {
         while let Ok(Message::Text(t)) = ws.read() {
             if let Some((range, by_reader)) = parse_visible(t.as_str(), tracker) {
@@ -130,7 +142,7 @@ fn exchange(clients: &Clients, tracker: &mut Tracker, session: &mut Session, sam
                     println!("plans asked for: sending plans and voice levels from here on");
                 }
                 *voice |= plans || levels;
-            } else if let Some(reply) = session.handle(t.as_str(), samples) {
+            } else if let Some(reply) = session.handle(t.as_str(), samples, at) {
                 let _ = ws.send(Message::text(reply));
             }
         }
@@ -232,6 +244,83 @@ impl Memory {
     }
 }
 
+/// The session's audio and what the decode loop made of it, from 40 ms frame `base` on: samples from 640·`base`, filterbank
+/// rows and voice levels from row 4·`base`, posteriors, energies and gates from frame `base`. Indices stay the session's,
+/// and subtract these where they read.
+struct Recent {
+    base: usize,
+    samples: Vec<f32>,
+    feats: Vec<f32>,
+    voices: Vec<f32>,
+    logp: Vec<[f32; CLASSES]>,
+    energies: Vec<f32>,
+    gates: Vec<Gate>,
+}
+
+impl Recent {
+    /// Room for the whole window (and the frames not yet decoded) from the start, so that no buffer grows by copying
+    /// itself in the audio loop.
+    fn new() -> Self {
+        let frames = KEEP + SLACK + 64;
+        Recent {
+            base: 0,
+            samples: Vec::with_capacity(640 * frames),
+            feats: Vec::with_capacity(4 * N_MELS * frames),
+            voices: Vec::with_capacity(4 * frames),
+            logp: Vec::with_capacity(frames),
+            energies: Vec::with_capacity(frames),
+            gates: Vec::with_capacity(frames),
+        }
+    }
+
+    /// Samples heard since the session started (16 kHz).
+    fn heard(&self) -> usize {
+        640 * self.base + self.samples.len()
+    }
+
+    /// Filterbank rows made since the session started.
+    fn rows(&self) -> usize {
+        4 * self.base + self.feats.len() / N_MELS
+    }
+
+    /// Lets go of what lies more than KEEP frames before frame `done` (every frame before it decoded), SLACK at a time.
+    fn forget(&mut self, done: usize) {
+        if done < self.base + KEEP + SLACK {
+            return;
+        }
+        let n = done - KEEP - self.base;
+        self.samples.drain(..640 * n);
+        self.feats.drain(..4 * N_MELS * n);
+        self.voices.drain(..4 * n);
+        self.logp.drain(..n);
+        self.energies.drain(..n);
+        self.gates.drain(..n);
+        self.base += n;
+    }
+}
+
+/// `--save`: the session's audio as a 16 kHz WAV, written every 5 s. Each write appends the samples since the last and
+/// writes the header again, the bytes `feedback::wav16` makes of all the audio so far; the listener used to keep every
+/// sample of the session for it and rewrite the whole WAV every 5 s.
+struct Recording(std::fs::File);
+
+impl Recording {
+    fn create(path: &Path) -> Result<Self> {
+        let mut file = std::fs::File::create(path)?;
+        file.write_all(&wav_header(0))?;
+        Ok(Recording(file))
+    }
+
+    /// Appends `new`, then the header for `total` samples: stopped in between, it holds the WAV it held before.
+    fn append(&mut self, new: &[f32], total: usize) -> Result<()> {
+        self.0.seek(SeekFrom::End(0))?;
+        self.0.write_all(&pcm16(new))?;
+        self.0.seek(SeekFrom::Start(0))?;
+        self.0.write_all(&wav_header(total))?;
+        Ok(())
+    }
+}
+
 fn tempo_json(s: &timing::Saved) -> serde_json::Value {
     serde_json::json!({
         "beat": s.beat, "n_beat": s.n_beat, "natural": s.natural, "n_natural": s.n_natural,
@@ -257,10 +346,13 @@ fn tempo_from(v: &serde_json::Value) -> Option<timing::Saved> {
 }
 
 /// Live pointer: microphone (or a file played in real time) → model → tracker → WebSocket. `state`: the file
-/// `Memory` keeps between sessions.
+/// `Memory` keeps between sessions; `chunk`: the model's step (`Listener::set_chunk`), else QV_CHUNK's or 8.
 #[allow(clippy::too_many_arguments)]
-pub fn run(run_dir: &Path, reference: &Path, port: u16, file: Option<&Path>, experimental: bool, fast: bool, save: Option<&Path>, state: &Path) -> Result<()> {
-    let listener = Listener::load(run_dir, None)?;
+pub fn run(run_dir: &Path, reference: &Path, port: u16, file: Option<&Path>, experimental: bool, fast: bool, save: Option<&Path>, state: &Path, chunk: Option<usize>) -> Result<()> {
+    let mut listener = Listener::load(run_dir, None)?;
+    if let Some(c) = chunk {
+        listener.set_chunk(c)?;
+    }
     let r = Reference::load(reference)?;
     let mut tracker = Tracker::new(Chain::new(&r), Options { lead_secs: 0.2, ..Options::default() });
     let mut memory = Memory::open(state, run_dir, &tracker);
@@ -287,20 +379,15 @@ pub fn run(run_dir: &Path, reference: &Path, port: u16, file: Option<&Path>, exp
 
     let mut session = Session::new(Path::new("data/feedback"))?;
     session.experimental = experimental;
-    let mut logp: Vec<[f32; crate::infer::CLASSES]> = Vec::new();
-    let mut energies: Vec<f32> = Vec::new();
-    let mut gates: Vec<Gate> = Vec::new();
+    let mut recent = Recent::new();
     let mut stretch: Option<(usize, u32, u32)> = None;
     let mut last_pause: Option<usize> = None;
     let fbank = Fbank::new();
     let mut running = Level::new();
-    let mut voices: Vec<f32> = Vec::new();
     // Frames whose voice level has gone out (or would have), the plan's seq last sent, whether a client asked for the
     // voice level, and whether the state file was opened once plans were asked for (they learn the reader's tempo).
     let (mut voice_sent, mut sender, mut want_voice, mut reopened) = (0usize, Sender::default(), false, false);
     let mut stream = qv_model::FastStream::new(listener.left);
-    let mut samples: Vec<f32> = Vec::new();
-    let mut feats: Vec<f32> = Vec::new();
     let mut done = 0usize;
     // Arrival time of each audio chunk, for measuring end-to-end latency.
     let mut arrivals: Vec<(usize, std::time::Instant)> = Vec::new();
@@ -308,7 +395,7 @@ pub fn run(run_dir: &Path, reference: &Path, port: u16, file: Option<&Path>, exp
     // How long the device holds audio before our callback (the microphone's only).
     let mut capture = file.is_none().then(|| Lag::new(Instant::now()));
     let mut stall = Stall::new(Instant::now());
-    let mut saved = 0usize;
+    let (mut saved, mut recording) = (0usize, None);
     loop {
         let chunk = match rx.recv_timeout(Duration::from_millis(100)) {
             Ok(chunk) => chunk,
@@ -327,35 +414,41 @@ pub fn run(run_dir: &Path, reference: &Path, port: u16, file: Option<&Path>, exp
                 println!("{line}");
             }
         }
-        samples.extend(chunk.samples);
-        if let Some(path) = save.filter(|_| samples.len() - saved >= 5 * 16000) {
-            std::fs::write(path, crate::feedback::wav16(&samples))?;
-            saved = samples.len();
+        recent.samples.extend(chunk.samples);
+        let heard = recent.heard();
+        if let Some(path) = save.filter(|_| heard - saved >= 5 * 16000) {
+            let r = match recording.as_mut() {
+                Some(r) => r,
+                None => recording.insert(Recording::create(path)?),
+            };
+            r.append(&recent.samples[saved - 640 * recent.base..], heard)?;
+            saved = heard;
         }
-        arrivals.push((samples.len(), std::time::Instant::now()));
+        arrivals.push((heard, std::time::Instant::now()));
         if arrivals.len() > 400 {
             arrivals.drain(..200);
         }
-        let have = Fbank::num_frames(samples.len());
-        let computed = feats.len() / N_MELS;
+        let have = Fbank::num_frames(heard);
+        let computed = recent.rows();
         if have > computed {
-            let from = computed * 160;
-            let to = (have - 1) * 160 + 400;
-            let mut new = fbank.compute(&samples[from..to]);
-            voices.extend(new.chunks(N_MELS).map(level::voice));
+            let (from, to) = (computed * 160, (have - 1) * 160 + 400);
+            let at = 640 * recent.base;
+            let mut new = fbank.compute(&recent.samples[from - at..to - at]);
+            recent.voices.extend(new.chunks(N_MELS).map(level::voice));
+            let voiced = recent.base + recent.voices.len() / 4;
             // With plans, or for a client that asks, each 40 ms frame's voice level goes out as soon as its rows exist, the
-            // same number the tracker reads (dB): a client follows the voice between the 320 ms messages.
+            // same number the tracker reads (dB): a client follows the voice between the pointer messages.
             if tracker.plans() || want_voice {
-                let msgs: Vec<String> = (voice_sent..voices.len() / 4)
-                    .map(|f| format!(r#"{{"voice":{{"t":{:.2},"db":{:.2}}}}}"#, (f + 1) as f32 * qv_track::FRAME_SECS, frame_voice(&voices, f) * 4.343))
+                let msgs: Vec<String> = (voice_sent..voiced)
+                    .map(|f| format!(r#"{{"voice":{{"t":{:.2},"db":{:.2}}}}}"#, (f + 1) as f32 * qv_track::FRAME_SECS, frame_voice(&recent.voices, f - recent.base) * 4.343))
                     .collect();
                 broadcast(&clients, &msgs);
             }
-            voice_sent = voices.len() / 4;
+            voice_sent = voiced;
             // Running level match over the last 10 s (the streaming form of Listener::match_level).
             let shift = running.shift(&new, listener.speech_level, tracker.hearing());
             new.iter_mut().for_each(|v| *v += shift);
-            feats.extend(new);
+            recent.feats.extend(new);
         }
         if memory.is_none() && !reopened && tracker.tempo().is_some() {
             reopened = true;
@@ -366,19 +459,23 @@ pub fn run(run_dir: &Path, reference: &Path, port: u16, file: Option<&Path>, exp
         {
             m.start(&mut tracker, &d);
         }
-        let total_out = qv_model::out_frames(feats.len() / N_MELS);
+        let total_out = qv_model::out_frames(recent.rows());
         let step = listener.chunk;
-        while total_out > done + step && (4 * done + 4 * step + 3) * N_MELS <= feats.len() {
-            let rows = listener.stream_block(&feats, done, &mut stream);
+        // The window moves after these blocks.
+        let base = recent.base;
+        while total_out > done + step && 4 * done + 4 * step + 3 <= recent.rows() {
+            let rows = listener.stream_block(&recent.feats, done - base, &mut stream);
             let mut last = None;
             let mut findings = None;
             let mut tariq_msg = None;
             let mut locked = 0;
             for (k, row) in rows.iter().enumerate() {
-                logp.push(*row);
+                recent.logp.push(*row);
                 let f = done + k;
-                energies.push(frame_energy(&feats, f));
-                let rows = &feats[(f * 4).min(feats.len() / N_MELS - 1) * N_MELS..((f * 4 + 4).min(feats.len() / N_MELS)) * N_MELS];
+                // Frame `f` in the window.
+                let (w, feats) = (f - base, &recent.feats);
+                recent.energies.push(frame_energy(feats, w));
+                let rows = &feats[(w * 4).min(feats.len() / N_MELS - 1) * N_MELS..((w * 4 + 4).min(feats.len() / N_MELS)) * N_MELS];
                 let n = (rows.len() / N_MELS).max(1) as f32;
                 let mut flat = 0.0;
                 for r in rows.chunks(N_MELS) {
@@ -386,11 +483,11 @@ pub fn run(run_dir: &Path, reference: &Path, port: u16, file: Option<&Path>, exp
                     let arith = (r.iter().map(|v| v.exp()).sum::<f32>() / N_MELS as f32).ln();
                     flat += (geo - arith).exp();
                 }
-                if let Some(p) = tracker.push_frame(row, frame_energy(&feats, f), frame_voice(&voices, f)) {
+                if let Some(p) = tracker.push_frame(row, frame_energy(feats, w), frame_voice(&recent.voices, w)) {
                     last = Some(p);
                 }
                 let (q, push) = tracker.quality();
-                gates.push(Gate { q, push, flatness: flat / n });
+                recent.gates.push(Gate { q, push, flatness: flat / n });
                 let p = tracker.current().unwrap();
                 locked += u32::from(p.state == State::Locked);
                 let bw = tracker.best_word();
@@ -406,7 +503,7 @@ pub fn run(run_dir: &Path, reference: &Path, port: u16, file: Option<&Path>, exp
                         // Long unbroken recitation: check it in pieces (≤ 30 s / 30 words) so the
                         // edit-gain alignments stay cheap; the 2-word edges overlap the next piece.
                         if f - *f0 > 750 || *hi - *lo > 30 {
-                            findings = session.check(tracker.chain(), &logp, &energies, &gates, *f0, f + 1, *lo, *hi);
+                            findings = session.check(tracker.chain(), &recent.logp, &recent.energies, &recent.gates, base, *f0, f + 1, *lo, *hi);
                             let back = (f - *f0).min(100);
                             stretch = Some((f - back, bw.saturating_sub(2), bw));
                         }
@@ -418,7 +515,7 @@ pub fn run(run_dir: &Path, reference: &Path, port: u16, file: Option<&Path>, exp
                     (State::Paused, Some((f0, lo, hi))) => {
                         last_pause = Some(f);
                         if *hi > *lo {
-                            findings = session.check(tracker.chain(), &logp, &energies, &gates, *f0, f + 1, *lo, *hi);
+                            findings = session.check(tracker.chain(), &recent.logp, &recent.energies, &recent.gates, base, *f0, f + 1, *lo, *hi);
                             if let Some(t) = session.tariq() {
                                 println!("{t}");
                                 // The learned tempo beside it, for comparison only: check.rs decides the tariq.
@@ -442,7 +539,7 @@ pub fn run(run_dir: &Path, reference: &Path, port: u16, file: Option<&Path>, exp
             // closed.
             let last_sample = ((done - 1) * 4 + 7) * 160;
             if let Some(&(n, at)) = arrivals.iter().find(|(n, _)| *n >= last_sample) {
-                let waited = if fast { (samples.len() - n) as f32 / 16000.0 } else { at.elapsed().as_secs_f32() };
+                let waited = if fast { (heard - n) as f32 / 16000.0 } else { at.elapsed().as_secs_f32() };
                 latency += (waited - latency) * 0.2;
                 tracker.set_lead(latency + capture.as_ref().map_or(0.0, Lag::secs) + SPIKE_DELAY);
             }
@@ -457,22 +554,24 @@ pub fn run(run_dir: &Path, reference: &Path, port: u16, file: Option<&Path>, exp
             if let Some(m) = &msg {
                 println!("{m}");
             }
-            exchange(&clients, &mut tracker, &mut session, &samples, &mut want_voice, msg);
+            let at = 640 * base;
+            exchange(&clients, &mut tracker, &mut session, &recent.samples, at, &mut want_voice, msg);
             if tariq_msg.is_some() {
-                exchange(&clients, &mut tracker, &mut session, &samples, &mut want_voice, tariq_msg);
+                exchange(&clients, &mut tracker, &mut session, &recent.samples, at, &mut want_voice, tariq_msg);
             }
             if findings.is_some() {
                 println!("{}", findings.as_deref().unwrap());
-                exchange(&clients, &mut tracker, &mut session, &samples, &mut want_voice, findings);
+                exchange(&clients, &mut tracker, &mut session, &recent.samples, at, &mut want_voice, findings);
             }
         }
+        recent.forget(done);
     }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::parse_want;
+    use super::{CLASSES, Gate, KEEP, N_MELS, Recent, Recording, SLACK, parse_want};
 
     #[test]
     fn a_client_asks_for_plans_or_the_voice_level() {
@@ -480,5 +579,42 @@ mod tests {
         assert_eq!(parse_want(r#"{"want":{"voice":true}}"#), Some((false, true)));
         assert_eq!(parse_want(r#"{"visible":["1:1:1","1:7:9"]}"#), None);
         assert_eq!(parse_want("not json"), None);
+    }
+
+    #[test]
+    fn the_window_keeps_the_last_frames_and_counts_from_the_sessions_start() {
+        let mut r = Recent::new();
+        let frames = KEEP + SLACK + 3;
+        for f in 0..frames {
+            let v = f as f32;
+            r.samples.extend((0..640).map(|i| (640 * f + i) as f32));
+            r.feats.extend((0..4 * N_MELS).map(|i| (4 * N_MELS * f + i) as f32));
+            r.voices.extend((0..4).map(|i| (4 * f + i) as f32));
+            r.logp.push([v; CLASSES]);
+            r.energies.push(v);
+            r.gates.push(Gate { q: v, push: v, flatness: v });
+        }
+        r.forget(KEEP + SLACK - 1);
+        assert_eq!(r.base, 0, "less than the slack over");
+        r.forget(frames);
+        let base = frames - KEEP;
+        assert_eq!((r.base, r.heard(), r.rows()), (base, 640 * frames, 4 * frames));
+        assert_eq!((r.logp.len(), r.energies.len(), r.gates.len(), r.voices.len()), (KEEP, KEEP, KEEP, 4 * KEEP));
+        assert_eq!((r.samples[0], r.feats[0], r.voices[0]), ((640 * base) as f32, (4 * N_MELS * base) as f32, (4 * base) as f32));
+        assert_eq!((r.logp[0][0], r.energies[0], r.gates[0].q), (base as f32, base as f32, base as f32));
+        r.forget(frames + SLACK - 1);
+        assert_eq!(r.base, base, "a slack's worth at a time");
+    }
+
+    #[test]
+    fn a_recording_written_in_pieces_is_the_whole_wav() {
+        let path = std::env::temp_dir().join(format!("qv-recording-{}.wav", std::process::id()));
+        let x: Vec<f32> = (0..50000).map(|i| (i as f32 * 0.01).sin() * 0.6).collect();
+        let mut rec = Recording::create(&path).unwrap();
+        rec.append(&x[..30000], 30000).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), crate::feedback::wav16(&x[..30000]));
+        rec.append(&x[30000..], 50000).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), crate::feedback::wav16(&x));
+        std::fs::remove_file(&path).unwrap();
     }
 }

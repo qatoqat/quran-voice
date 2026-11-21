@@ -253,8 +253,8 @@ fn score(truth: &Truth, shown: &Shown) -> Score {
 /// The tracker over the recording, with the page prior the extension and quran-eg send (the
 /// reader's ayah, 5 before and 10 after); returns its frames, the follower's display and the
 /// QV_DRIFT_TRACE lines. With plans the display follows them and the voice level (`qv_motion::Params::from_env`), as
-/// a client of `qv listen` gets them; without, exactly as before.
-fn follow(ch: &Chain, r: &Reference, post: &Posteriors, truth: &Truth) -> (Shown, Shown, String) {
+/// a client of `qv listen` gets them; without, exactly as before. `block`: the listener's step (frames).
+fn follow(ch: &Chain, r: &Reference, post: &Posteriors, truth: &Truth, block: usize) -> (Shown, Shown, String) {
     let mut tracker = Tracker::new(Chain::new(r), Options::default());
     let mut follower = Follower::default();
     let plans = tracker.plans();
@@ -302,8 +302,8 @@ fn follow(ch: &Chain, r: &Reference, post: &Posteriors, truth: &Truth) -> (Shown
             let last = ch.verse_first_word.get(v + 1).map_or(ch.words() as u32, |&w| w) - 1;
             last as f32 + 0.95
         };
-        // Messages go out once per 320 ms block, as the engine sends them.
-        if f % 8 == 7 {
+        // Messages go out once per block (320 ms, 160 ms at QV_CHUNK=4), as the engine sends them.
+        if f % block == block - 1 {
             match sender.block(msg.take(), tracker.plan()) {
                 Some(Out::Pointer(p, plan)) => {
                     let reading = match p.state {
@@ -426,7 +426,7 @@ pub fn run(a: DriftArgs) -> Result<()> {
         .map(|&(fi, sc)| {
             let Some((audio, truth)) = build(sc, |s, ay| clips.get(&(fi, s, ay))) else { return Ok(None) };
             let post = listener.run(&listener.fbank(&audio));
-            let (tracked, displayed, trace) = follow(&ch, &r, &post, &truth);
+            let (tracked, displayed, trace) = follow(&ch, &r, &post, &truth, listener.chunk);
             let mut scored = vec![("tracker", score(&truth, &tracked)), ("display", score(&truth, &displayed))];
             if let Some(d) = &a.dump {
                 std::fs::create_dir_all(d)?;

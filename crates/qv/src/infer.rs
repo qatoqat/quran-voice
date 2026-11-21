@@ -7,6 +7,13 @@ use std::path::Path;
 
 pub const CLASSES: usize = qv_text::units::NUM_CLASSES;
 
+/// The model steps a `Listener` takes, in 40 ms frames: 8 (320 ms), the only one models before run F were trained
+/// on, or 4 (160 ms), which run F trains too (`--chunks 4,8 --lefts 8,16`). QV_CHUNK picks it for every command's
+/// streaming listener (`Listener::load`), `qv listen --chunk` for the live one.
+const CHUNKS: [usize; 2] = [4, 8];
+/// Left context in 40 ms frames (2.56 s) at either step: `CONTEXT / chunk` chunks.
+const CONTEXT: usize = 64;
+
 pub struct Listener {
     /// The weights packed for `FastStream`, which every streaming step runs on.
     fast: FastModel,
@@ -38,7 +45,8 @@ impl Listener {
         Self::open(run, checkpoint, false)
     }
 
-    /// `load`, also keeping Burn's model for `run_block` and `run_whole` whatever QV_BLOCK says.
+    /// `load`, also keeping Burn's model for `run_block` and `run_whole` whatever QV_BLOCK says, at chunk 8 whatever
+    /// QV_CHUNK says: the forced-alignment fixtures (bench-drift's and bench-hold's aligner, bench-slides' cuts) stay put.
     pub fn load_burn(run: &Path, checkpoint: Option<&Path>) -> Result<Self> {
         Self::open(run, checkpoint, true)
     }
@@ -58,7 +66,18 @@ impl Listener {
         let speech_level = std::env::var("QV_LEVEL").ok().and_then(|v| v.parse().ok()).unwrap_or(-3.64);
         let block = std::env::var("QV_BLOCK").is_ok_and(|v| v == "1");
         let model = (block || keep_burn).then_some(burn);
-        Ok(Self { fast, model, norm, device, fbank: Fbank::new(), chunk: 8, left: 8, speech_level, block })
+        let mut listener = Self { fast, model, norm, device, fbank: Fbank::new(), chunk: 8, left: 8, speech_level, block };
+        if !keep_burn && let Some(v) = std::env::var("QV_CHUNK").ok().filter(|v| !v.is_empty()) {
+            listener.set_chunk(v.parse().map_err(|e| anyhow::anyhow!("QV_CHUNK={v}: {e}"))?)?;
+        }
+        Ok(listener)
+    }
+
+    /// Steps of `chunk` 40 ms frames (4 or 8) with the same left context in time.
+    pub fn set_chunk(&mut self, chunk: usize) -> Result<()> {
+        anyhow::ensure!(CHUNKS.contains(&chunk), "chunk {chunk}: the model steps {CHUNKS:?} frames");
+        (self.chunk, self.left) = (chunk, CONTEXT / chunk);
+        Ok(())
     }
 
     fn model(&self) -> &Model {

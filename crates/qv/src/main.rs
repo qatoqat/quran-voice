@@ -98,13 +98,17 @@ enum Cmd {
         /// the wait a real-time feed would have had).
         #[arg(long)]
         fast: bool,
-        /// Keep the input audio (16 kHz WAV, rewritten every few seconds) for replaying with --file.
+        /// Keep the input audio (16 kHz WAV, written every 5 s) for replaying with --file.
         #[arg(long)]
         save: Option<PathBuf>,
         /// What is kept between sessions with QV_X_CAL or QV_X_TEMPO: the blank offset per model and device, the
         /// reader's tempo (numbers only).
         #[arg(long, default_value = "listen-state.json")]
         state: PathBuf,
+        /// The model's step in 40 ms frames: 8 (320 ms, the default) or 4 (160 ms, for models trained on both, as run F
+        /// is); the left context stays 2.56 s. QV_CHUNK says it here when this is left out, and for every other command.
+        #[arg(long)]
+        chunk: Option<usize>,
     },
     /// Score the pointer against word timestamps (zaibihassan JSON format).
     EvalPointer {
@@ -394,7 +398,7 @@ fn main() -> Result<()> {
         Cmd::EvalPer { feats, run, reference, limit, chunk, checkpoint } => train::eval_dir(&run, &reference, &feats, limit, chunk, checkpoint.as_deref())?,
         Cmd::Check { audio, span, run, reference } => checkcmd::run(&run, &reference, &audio, &span)?,
         Cmd::EvalPointer { audio, timing, run, reference, lead, visible, onset, jump_speech, kappa, timeline } => eval::pointer(&run, &reference, &audio, &timing, qv_track::Options { lead_secs: lead, jump_onset: onset, jump_speech, kappa, ..Default::default() }, visible, timeline.as_deref())?,
-        Cmd::Listen { run, reference, port, file, experimental, fast, save, state } => listen::run(&run, &reference, port, file.as_deref(), experimental, fast, save.as_deref(), &state)?,
+        Cmd::Listen { run, reference, port, file, experimental, fast, save, state, chunk } => listen::run(&run, &reference, port, file.as_deref(), experimental, fast, save.as_deref(), &state, chunk)?,
         Cmd::Follow { audio, run, reference, greedy, kappa, eps } => follow::run(&run, &reference, &audio, greedy, qv_track::Options { kappa, eps_ins: eps, ..Default::default() })?,
         Cmd::Prep { reference, out_dir, max_secs, text_col, reciter_col, labels, shards } => {
             let r = qv_text::reference::Reference::load(&reference)?;

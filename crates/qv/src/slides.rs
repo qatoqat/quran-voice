@@ -49,7 +49,10 @@ fn track(listener: &Listener, r: &Reference, audio: &[f32], at_sample: usize, pa
 }
 
 pub fn run(run_dir: &Path, reference: &Path, folder: &str, cache: &Path, count: usize) -> Result<()> {
+    // Cuts on the fixture (`load_burn`: the block path at chunk 8, whatever QV_BLOCK and QV_CHUNK say); readings followed
+    // by the streaming listener every bench uses.
     let listener = Listener::load_burn(run_dir, None)?;
+    let follower = Listener::load(run_dir, None)?;
     let r = Reference::load(reference)?;
     let chain = Chain::new(&r);
     let agent: ureq::Agent = ureq::Agent::config_builder().ip_family(ureq::config::IpFamily::Ipv4Only).build().into();
@@ -100,7 +103,7 @@ pub fn run(run_dir: &Path, reference: &Path, folder: &str, cache: &Path, count: 
                 std::fs::create_dir_all(&d)?;
                 std::fs::write(Path::new(&d).join(format!("{}__{}.wav", loc(f), loc(t)).replace(':', "_")), crate::feedback::wav16(&slide))?;
             }
-            let s = track(&listener, &r, &slide, at, page);
+            let s = track(&follower, &r, &slide, at, page);
             if std::env::var("QV_SLIDE_TRACE").is_ok() {
                 // Display changes from 2 s before the slide to 6 s after it.
                 let mut last = None;
@@ -124,7 +127,7 @@ pub fn run(run_dir: &Path, reference: &Path, folder: &str, cache: &Path, count: 
             if let Some(x) = next {
                 ok.extend_from_slice(x);
             }
-            let c = track(&listener, &r, &ok, at_ok, page);
+            let c = track(&follower, &r, &ok, at_ok, page);
             let false_slide = c.shown.iter().enumerate().find_map(|(k, p)| p.and_then(|p| p.slid).map(|sl| (k, sl)));
             let _ = writeln!(
                 out,
