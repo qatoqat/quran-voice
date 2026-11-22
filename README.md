@@ -4,6 +4,16 @@ An all-Rust Quran recitation listener that works as a voice pointer in [quran-eg
 
 Riwayah: Hafs 'an 'Asim, by both the Shatibiyyah and the Tayyibah turuq. Mushaf: Madani (King Fahd). The design and its reasoning are in [docs/DESIGN.md](docs/DESIGN.md).
 
+## Install
+
+On Linux, for quran-eg's voice pointer:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/qatoqat/quran-voice/master/install.sh | bash
+```
+
+It puts the listener (`qv`), the generic G-B model and the reference text in `~/.local/share/quran-voice`, where quran-eg finds them; then press Listen in quran-eg (desktop). The prebuilt `qv` needs x86_64 and glibc 2.39+; elsewhere the script builds it from source (Rust and the ALSA headers needed). The reference text is built on your machine from the public quran.com API; it is not redistributed. A model you already have in `model/` is kept, and Settings can switch to G-B.
+
 ## Layout
 
 | Crate | What |
