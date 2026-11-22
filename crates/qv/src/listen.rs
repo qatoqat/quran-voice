@@ -39,6 +39,12 @@ const HANDSHAKE: Duration = Duration::from_secs(2);
 /// is kept.
 const KEEP: usize = 4500;
 const SLACK: usize = 750;
+/// How often the pages' messages are read while a cued file waits for its start (`--cue`), and otherwise how long the
+/// decode loop waits for audio before it looks for a stall.
+const CUE_POLL: Duration = Duration::from_millis(2);
+const AUDIO_WAIT: Duration = Duration::from_millis(100);
+/// A cued file that no client starts within this long is given up (its player went away).
+const CUE_WAIT: Duration = Duration::from_secs(120);
 
 /// Each handshake runs on a thread of its own, so that a client that says nothing holds up no other.
 fn serve(port: u16, clients: Clients) -> Result<()> {
@@ -130,8 +136,10 @@ fn broadcast(clients: &Clients, msgs: &[String]) {
 }
 
 /// Broadcasts `msg` and handles page messages: `{"visible":[..]}`, `{"want":{..}}` (which sets `voice` when the voice
-/// level is asked for), `{"replay":id}`, `{"feedback":{..}}` (from `samples`, which start at the session's sample `at`).
-fn exchange(clients: &Clients, tracker: &mut Tracker, session: &mut Session, samples: &[f32], at: usize, voice: &mut bool, msg: Option<String>) {
+/// level is asked for), `{"start":{..}}` (to `cued` while a cued file waits for it), `{"replay":id}`, `{"feedback":{..}}`
+/// (from `samples`, which start at the session's sample `at`).
+#[allow(clippy::too_many_arguments)]
+fn exchange(clients: &Clients, tracker: &mut Tracker, session: &mut Session, samples: &[f32], at: usize, voice: &mut bool, cued: &mut Option<mpsc::Sender<f32>>, msg: Option<String>) {
     clients.lock().unwrap().clients.retain_mut(|ws| {
         while let Ok(Message::Text(t)) = ws.read() {
             if let Some((range, by_reader)) = parse_visible(t.as_str(), tracker) {
@@ -142,6 +150,10 @@ fn exchange(clients: &Clients, tracker: &mut Tracker, session: &mut Session, sam
                     println!("plans asked for: sending plans and voice levels from here on");
                 }
                 *voice |= plans || levels;
+            } else if let Some(secs) = parse_start(t.as_str()) {
+                if let Some(start) = cued.take() {
+                    let _ = start.send(secs);
+                }
             } else if let Some(reply) = session.handle(t.as_str(), samples, at) {
                 let _ = ws.send(Message::text(reply));
             }
@@ -161,6 +173,14 @@ fn parse_want(t: &str) -> Option<(bool, bool)> {
     let want = v.get("want")?;
     let on = |k: &str| want.get(k).and_then(serde_json::Value::as_bool).unwrap_or(false);
     Some((on("plans"), on("voice")))
+}
+
+/// A client starting a cued file (`--cue`): `{"start":{"in":0.05}}`, its first sample heard `in` seconds from now (none
+/// said: at once; at most 5 s).
+fn parse_start(t: &str) -> Option<f32> {
+    let v: serde_json::Value = serde_json::from_str(t).ok()?;
+    let secs = v.get("start")?.get("in").and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+    Some(secs.clamp(0.0, 5.0) as f32)
 }
 
 /// The words on screen, and whether the reader put them there (`"by":"reader"`; not the pointer's own
@@ -345,10 +365,11 @@ fn tempo_from(v: &serde_json::Value) -> Option<timing::Saved> {
     })
 }
 
-/// Live pointer: microphone (or a file played in real time) → model → tracker → WebSocket. `state`: the file
-/// `Memory` keeps between sessions; `chunk`: the model's step (`Listener::set_chunk`), else QV_CHUNK's or 8.
+/// Live pointer: microphone (or a file played in real time) → model → tracker → WebSocket. `cue`: the file waits for a
+/// client's start; `state`: the file `Memory` keeps between sessions; `chunk`: the model's step
+/// (`Listener::set_chunk`), else QV_CHUNK's or 8.
 #[allow(clippy::too_many_arguments)]
-pub fn run(run_dir: &Path, reference: &Path, port: u16, file: Option<&Path>, experimental: bool, fast: bool, save: Option<&Path>, state: &Path, chunk: Option<usize>) -> Result<()> {
+pub fn run(run_dir: &Path, reference: &Path, port: u16, file: Option<&Path>, experimental: bool, fast: bool, cue: bool, save: Option<&Path>, state: &Path, chunk: Option<usize>) -> Result<()> {
     let mut listener = Listener::load(run_dir, None)?;
     if let Some(c) = chunk {
         listener.set_chunk(c)?;
@@ -360,18 +381,35 @@ pub fn run(run_dir: &Path, reference: &Path, port: u16, file: Option<&Path>, exp
     let (news, heard) = mpsc::channel::<News>();
     let device = Arc::new(Mutex::new(None));
     relay(clients.clone(), heard, device.clone());
+    // A file is decoded before the port opens, so that a client that joins a cued one can start it at once.
+    let input = file
+        .map(|f| -> Result<_> {
+            let (x, rate) = qv_audio::decode(Box::new(std::fs::File::open(f)?))?;
+            let name = f.file_name().map_or_else(|| f.display().to_string(), |n| n.to_string_lossy().into_owned());
+            Ok((qv_audio::resample::to_16k(&x, rate), x, rate, name))
+        })
+        .transpose()?;
     serve(port, clients.clone())?;
     println!("pointer on ws://127.0.0.1:{port}");
 
-    // The input starts once the port is ours: a listener that cannot have it never touches the device.
+    // The input starts once the port is ours: a listener that cannot have it never touches the device. A cued file
+    // waits for `cued` to say when its first sample is heard.
     let (tx, rx) = mpsc::channel::<Chunk>();
-    if let Some(f) = file {
-        let (x, rate) = qv_audio::decode(Box::new(std::fs::File::open(f)?))?;
-        let y = qv_audio::resample::to_16k(&x, rate);
-        let name = f.file_name().map_or_else(|| f.display().to_string(), |n| n.to_string_lossy().into_owned());
+    let (start, started) = mpsc::channel::<f32>();
+    let mut cued = cue.then_some(start);
+    if let Some((y, x, rate, name)) = input {
         let _ = news.send(News::Mic(Device { name: format!("file: {name}"), rate, channels: 1 }));
         let news = news.clone();
-        std::thread::spawn(move || mic::play(&x, rate, &y, fast, &tx, &news));
+        let wait = cue;
+        std::thread::spawn(move || {
+            if wait {
+                let Ok(secs) = started.recv() else { return };
+                std::thread::sleep(Duration::from_secs_f32(secs));
+                let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
+                println!("cue: {name} plays from now ({unix:.3} unix s)");
+            }
+            mic::play(&x, rate, &y, fast, &tx, &news)
+        });
     } else {
         // It holds `tx` for good, so the loop below runs until the listener is stopped.
         mic::keep(tx, news.clone())?;
@@ -396,9 +434,17 @@ pub fn run(run_dir: &Path, reference: &Path, port: u16, file: Option<&Path>, exp
     let mut capture = file.is_none().then(|| Lag::new(Instant::now()));
     let mut stall = Stall::new(Instant::now());
     let (mut saved, mut recording) = (0usize, None);
+    let listening = Instant::now();
     loop {
-        let chunk = match rx.recv_timeout(Duration::from_millis(100)) {
+        let chunk = match rx.recv_timeout(if cued.is_some() { CUE_POLL } else { AUDIO_WAIT }) {
             Ok(chunk) => chunk,
+            // A cued file is no stall: its start comes from a client.
+            Err(RecvTimeoutError::Timeout) if cued.is_some() => {
+                exchange(&clients, &mut tracker, &mut session, &recent.samples, 640 * recent.base, &mut want_voice, &mut cued, None);
+                stall.heard(Instant::now());
+                anyhow::ensure!(cued.is_none() || listening.elapsed() < CUE_WAIT, "--cue: no client started the file in {} s", CUE_WAIT.as_secs());
+                continue;
+            }
             Err(RecvTimeoutError::Timeout) => {
                 if stall.check(Instant::now()) {
                     let _ = news.send(News::Stalled);
@@ -555,13 +601,13 @@ pub fn run(run_dir: &Path, reference: &Path, port: u16, file: Option<&Path>, exp
                 println!("{m}");
             }
             let at = 640 * base;
-            exchange(&clients, &mut tracker, &mut session, &recent.samples, at, &mut want_voice, msg);
+            exchange(&clients, &mut tracker, &mut session, &recent.samples, at, &mut want_voice, &mut cued, msg);
             if tariq_msg.is_some() {
-                exchange(&clients, &mut tracker, &mut session, &recent.samples, at, &mut want_voice, tariq_msg);
+                exchange(&clients, &mut tracker, &mut session, &recent.samples, at, &mut want_voice, &mut cued, tariq_msg);
             }
             if findings.is_some() {
                 println!("{}", findings.as_deref().unwrap());
-                exchange(&clients, &mut tracker, &mut session, &recent.samples, at, &mut want_voice, findings);
+                exchange(&clients, &mut tracker, &mut session, &recent.samples, at, &mut want_voice, &mut cued, findings);
             }
         }
         recent.forget(done);
@@ -571,7 +617,7 @@ pub fn run(run_dir: &Path, reference: &Path, port: u16, file: Option<&Path>, exp
 
 #[cfg(test)]
 mod tests {
-    use super::{CLASSES, Gate, KEEP, N_MELS, Recent, Recording, SLACK, parse_want};
+    use super::{CLASSES, Gate, KEEP, N_MELS, Recent, Recording, SLACK, parse_start, parse_want};
 
     #[test]
     fn a_client_asks_for_plans_or_the_voice_level() {
@@ -579,6 +625,16 @@ mod tests {
         assert_eq!(parse_want(r#"{"want":{"voice":true}}"#), Some((false, true)));
         assert_eq!(parse_want(r#"{"visible":["1:1:1","1:7:9"]}"#), None);
         assert_eq!(parse_want("not json"), None);
+    }
+
+    #[test]
+    fn a_client_starts_a_cued_file_now_or_a_little_later() {
+        assert_eq!(parse_start(r#"{"start":{"in":0.045}}"#), Some(0.045));
+        assert_eq!(parse_start(r#"{"start":{}}"#), Some(0.0), "at once");
+        assert_eq!(parse_start(r#"{"start":{"in":-1}}"#), Some(0.0));
+        assert_eq!(parse_start(r#"{"start":{"in":60}}"#), Some(5.0), "not a minute later");
+        assert_eq!(parse_start(r#"{"want":{"voice":true}}"#), None);
+        assert_eq!(parse_start("not json"), None);
     }
 
     #[test]

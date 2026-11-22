@@ -295,6 +295,10 @@ for the voice level alone with `{"want":{"plans":true,"voice":true}}` (either ma
 every client for the rest of the session, and the pointers are the same as without (quran-eg asks when its motion
 settings use them; older listeners pass the message over).
 
+`qv listen --file <wav> --cue` holds the file until a client sends `{"start":{"in":0.04}}`, then feeds it in real
+time from `in` seconds later: quran-eg's replay plays the recording through the speakers and starts the feed with
+its first sample heard.
+
 `qv listen --state <file>` (default `listen-state.json` in its working directory) keeps, with `QV_X_CAL` or
 `QV_X_TEMPO` on (or plans asked for), the blank offset per model file and input device and the reader's tempo: numbers
 only, never audio.

@@ -98,6 +98,10 @@ enum Cmd {
         /// the wait a real-time feed would have had).
         #[arg(long)]
         fast: bool,
+        /// With --file: hold the file until a client sends `{"start":{"in":s}}`, then feed it in real time from `s`
+        /// seconds later (a player starting the same audio then: quran-eg's replay).
+        #[arg(long, requires = "file")]
+        cue: bool,
         /// Keep the input audio (16 kHz WAV, written every 5 s) for replaying with --file.
         #[arg(long)]
         save: Option<PathBuf>,
@@ -398,7 +402,7 @@ fn main() -> Result<()> {
         Cmd::EvalPer { feats, run, reference, limit, chunk, checkpoint } => train::eval_dir(&run, &reference, &feats, limit, chunk, checkpoint.as_deref())?,
         Cmd::Check { audio, span, run, reference } => checkcmd::run(&run, &reference, &audio, &span)?,
         Cmd::EvalPointer { audio, timing, run, reference, lead, visible, onset, jump_speech, kappa, timeline } => eval::pointer(&run, &reference, &audio, &timing, qv_track::Options { lead_secs: lead, jump_onset: onset, jump_speech, kappa, ..Default::default() }, visible, timeline.as_deref())?,
-        Cmd::Listen { run, reference, port, file, experimental, fast, save, state, chunk } => listen::run(&run, &reference, port, file.as_deref(), experimental, fast, save.as_deref(), &state, chunk)?,
+        Cmd::Listen { run, reference, port, file, experimental, fast, cue, save, state, chunk } => listen::run(&run, &reference, port, file.as_deref(), experimental, fast, cue, save.as_deref(), &state, chunk)?,
         Cmd::Follow { audio, run, reference, greedy, kappa, eps } => follow::run(&run, &reference, &audio, greedy, qv_track::Options { kappa, eps_ins: eps, ..Default::default() })?,
         Cmd::Prep { reference, out_dir, max_secs, text_col, reciter_col, labels, shards } => {
             let r = qv_text::reference::Reference::load(&reference)?;
