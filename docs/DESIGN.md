@@ -2752,3 +2752,53 @@ before pushing so the tarball is the tree that is pushed. The CUDA binary: run E
 source (key 88c7cc9a7ab5 for the tree as it is now; any change under Cargo files, crates or vendor changes it);
 `scripts/colab/run-e.sh build` on a CPU runtime makes one under the same key, else run-f.sh builds it on the GPU
 session's clock.
+
+## 39. The next ayah after a pause needs the model's evidence *(22 Nov; built, on)*
+
+On the user's 7 recordings P2 reported the next ayah's first word Locked at confidence ≈1.00 inside the reader's
+breaths (`creep.py`: 11 Locked new words in pauses with this tree, 12 with the frozen bin-fast). A temporary per-frame
+print of the tracker (not kept) shows that the onset jump moves nothing there: it is the display's anticipation.
+- s1: Paused on 2:239:15 from 30.64 s; at 35.96 the energy VAD fires with no phone (peak 0.01): the state turns Locked and
+  the anticipation shows 2:240:1, with the filter's confidence in 2:239:15. The top stays on 2:239:15 until 37.60, and the
+  reader restarts 2:239 ("fa-in", 37.52). The onset jump fired at 36.08 on an 'a' at 0.31 and landed nothing.
+- s3: 2 s of room the VAD calls voice (32.32 s, no phone above 0.09): the anticipation shows 2:240:1, the no-evidence push
+  (its ramp counted from a phone 2.6 s old, at full strength at once) makes it Drifting, the display flips back to
+  2:239:15, and the decaying q walks the filter into 2:240:1-2, which s3 never reads.
+- s2 35.44, r5 49.72, k1 29.80: a 0.2 s dip inside the ayah's last word (before its "-ūn", a sakt) counts as the pause,
+  and the word's own phones fire the anticipation: the next ayah is shown while the reader finishes the word, then flips
+  back in the real pause (the Paused new words).
+- 8 of the 11 Locked reports are the anticipation; the other 3 (r5 33.60, 45.44; k2 169.92) are the filter's steps on
+  confident phones of a quiet reader inside what the energy rule calls a pause.
+
+**Built** (`QV_X_END_WAIT`, on; `=0` restores the build before, byte for byte on the seven traces and amateur dev):
+- After Paused on an ayah's last word, until the first phone above 0.3 and while the top is on that word, sound is still
+  the pause: shown Paused, no no-evidence drift (q does not decay, no blind push). The forward step is untouched, so the
+  filter still steps on evidence (freezing it as well changed nothing measured).
+- The anticipation needs a phone: one of the next word's first three positions, or any other while the energy VAD hears
+  voice. One of the paused word's remaining units keeps the wait, and so does any other in near silence (a held sound's
+  tail). The opening phone alone (the quiet guard's rule) cost amateur dev −0.5 [−0.9, −0.1]: on voices the model
+  barely hears, the first phones are misheard.
+- An ayah start shown so stays through a pause (its 150 frames counted on Locked frames), instead of flipping back.
+
+**Measures** (this tree with the knob off → on):
+
+| | off | on |
+|---|---|---|
+| user's 7 recordings, P2: new words in pauses (Locked / Drifting / Paused / Tentative) | 11 / 5 / 4 / 2 | 4 / 0 / 0 / 2 |
+| words shown Locked in / out of the passage, first locks | 434 / 8 | 431 / 8, first locks identical |
+| P2: Abdal exact (ahead, jumps) / scenario bench / drift bench word | 96.30 (2.56, 2) / 93.9 / 87.9 | 96.64 (2.20, 2) / 93.8 / 88.1 |
+| run E at 2.0: Abdal / scenario bench / 2:1 first lock K, A, M | 96.38 / 94.0 / 0.9, 1.2, 1.5 s | 96.77 / 94.0 / 0.9, 1.2, 1.5 s |
+| amateur dev ×3 visible, run E at 2.0: ayah-correct / transition lag | 46.6 / 0.62 s | 46.4 (−0.2 [−0.4, +0.1]) / 0.64 s |
+
+The three words fewer in the passage are s3's two of 2:240 and r4's 57:3:1, now reported in the same 320 ms block as
+57:3:2. The amateur loss is readers whose next ayah the model hears as vowels at 0.2-0.3: the old rule showed it at
+their first sound. Tests: a breath at an ayah's end moves nothing; the next ayah is followed as fast as before, with or
+without a breath before its first phone; the last word's own tail after a dip keeps the wait; the quiet room with the
+wait and no guard; a breath at an ayah's end in the lockstep stream. `cargo clippy -p qv-track --all-targets` is clean:
+its nine findings from newer lints (`is_multiple_of`, collapsible `if`s, two negated float comparisons) are rewritten
+without changing behaviour (the lockstep, the seven traces and amateur dev identical).
+
+**Left**: s1 37.12 (in the breath before the restart the model hears weak 'w' and 'a', the filter splits 2:239:15 and
+2:240:1, and the word mass shows 2:240:1); when the first phone moves the filter into the next word, the word mass still
+shows the old one for ~5 frames, as before (showing the top's word there gained 0.1 on the scenario bench and nothing
+else, not kept); readers the model barely hears.

@@ -101,7 +101,7 @@ mod tests {
         let (mut plain, mut modulated) = (Presence::new(0.35, 5, 0.0), Presence::new(0.35, 5, 2.0));
         // 6 s of reading, a 2 s pause, then a steady hum (a fan) 60% of the way up to the reader's level.
         let level = |f: usize| match f {
-            0..150 if f % 3 != 0 => 2.0,
+            0..150 if !f.is_multiple_of(3) => 2.0,
             0..200 => -3.0,
             _ => 0.0,
         };

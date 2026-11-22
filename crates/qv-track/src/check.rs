@@ -113,11 +113,11 @@ pub fn munfasil_llr(findings: &[Finding]) -> (f32, usize) {
     let mut llr = 0.0;
     let mut n = 0;
     for f in findings {
-        if let Issue::Madd { counts, class } = f.issue {
-            if class == qv_text::phonemize::MADD_MUNFASIL {
-                llr += gauss(counts, 2.0, 0.6) - gauss(counts, 4.5, 0.9);
-                n += 1;
-            }
+        if let Issue::Madd { counts, class } = f.issue
+            && class == qv_text::phonemize::MADD_MUNFASIL
+        {
+            llr += gauss(counts, 2.0, 0.6) - gauss(counts, 4.5, 0.9);
+            n += 1;
         }
     }
     (llr, n)

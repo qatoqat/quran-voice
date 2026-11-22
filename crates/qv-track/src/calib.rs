@@ -194,7 +194,7 @@ impl Calib {
         if self.p.trace >= 2 {
             eprintln!("calm {} {m:.6} {:.6} {applied:.6}", self.frame, self.d);
         }
-        if self.p.trace >= 1 && self.frame % 25 == 0 {
+        if self.p.trace >= 1 && self.frame.is_multiple_of(25) {
             eprintln!("cal t {:.2} T {:+.3} n {:.1} w0 {:.1} target {:.3} d {:.3}", self.frame as f32 * crate::FRAME_SECS, self.stat, self.n, self.w0, self.target, self.d);
         }
         self.frame += 1;
@@ -251,7 +251,7 @@ impl Calib {
     /// Starts from `d`, worth `weight` observations (a value remembered from an earlier session). A value that is
     /// not a number, or a negative weight (a damaged state file), is ignored: it would poison d for the session.
     pub fn set_prior(&mut self, d: f32, weight: f32) {
-        if matches!(self.p.mode, Mode::Fixed(_)) || !d.is_finite() || !(weight >= 0.0) || !weight.is_finite() {
+        if matches!(self.p.mode, Mode::Fixed(_)) || !d.is_finite() || weight.is_nan() || weight < 0.0 || !weight.is_finite() {
             return;
         }
         self.d0 = f64::from(d);
@@ -414,7 +414,7 @@ mod tests {
 
     #[test]
     fn no_candidate_is_taken_in_a_gated_pause_or_without_intake() {
-        let spikes = |i: usize| row(if i % 2 == 0 { 0.5 } else { 8.0 });
+        let spikes = |i: usize| row(if i.is_multiple_of(2) { 0.5 } else { 8.0 });
         let mut c = Calib::new(Params::new(Mode::Spikes));
         for i in 0..200 {
             c.observe(&spikes(i), i < 5, true);

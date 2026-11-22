@@ -91,9 +91,10 @@ fn follows_traces_back_drifts_and_relocates() {
 /// (energy 1.5 nats up, the voice band at its floor), then 2:5. Whether another word or Drifting was shown in the
 /// quiet, whether it was shown Paused from its first second on, and frames from 2:5's first phone to its first word
 /// shown.
-fn quiet_room(quiet: bool) -> Option<(bool, bool, Option<usize>)> {
+fn quiet_room(quiet: bool, end_wait: bool) -> Option<(bool, bool, Option<usize>)> {
     let mut t = tracker()?;
     t.exp.quiet = quiet;
+    t.exp.end_wait = end_wait;
     let rng = &mut Rng(0x2545f4914f6cdd1d);
     let read = |t: &mut Tracker, rng: &mut Rng, from: usize, to: usize, shown: &mut Vec<u32>| {
         let units: Vec<u8> = t.chain().unit[from..to].to_vec();
@@ -125,14 +126,17 @@ fn quiet_room(quiet: bool) -> Option<(bool, bool, Option<usize>)> {
     Some((wrong, paused, shown.iter().position(|&w| w == t.chain().word[c])))
 }
 
+/// With the quiet guard, and without it since QV_X_END_WAIT (the room has no phone in it).
 #[test]
 fn a_quiet_room_after_an_ayah_moves_nothing() {
-    let Some((wrong, paused, shown)) = quiet_room(true) else { return };
-    assert!(!wrong, "another word or Drifting shown in the quiet");
-    assert!(paused, "shown other than Paused in the quiet");
-    assert!(shown.is_some_and(|f| f <= 3), "next ayah shown {shown:?} frames after its first phone");
-    let (wrong, paused, _) = quiet_room(false).unwrap();
-    assert!(wrong && !paused, "without the guard the pattern no longer shows the fault it was taken from");
+    for (quiet, end_wait) in [(true, false), (true, true), (false, true)] {
+        let Some((wrong, paused, shown)) = quiet_room(quiet, end_wait) else { return };
+        assert!(!wrong, "another word or Drifting shown in the quiet (guard {quiet}, wait {end_wait})");
+        assert!(paused, "shown other than Paused in the quiet (guard {quiet}, wait {end_wait})");
+        assert!(shown.is_some_and(|f| f <= 3), "next ayah shown {shown:?} frames after its first phone");
+    }
+    let (wrong, paused, _) = quiet_room(false, false).unwrap();
+    assert!(wrong && !paused, "with neither the pattern no longer shows the fault it was taken from");
 }
 
 /// QV_X_LEAD_HOLD: with a unit of display lead, the word shown with the top on إِنَّآ's munfasil madd (36:16:4), and
@@ -703,6 +707,8 @@ fn the_letter_shown_belongs_to_the_word_shown() {
         let paused = t.update_display(false).unwrap();
         assert_eq!((paused.word, paused.state), (end, State::Paused));
         t.silent_frames = 0;
+        // Its first phone heard (QV_X_END_WAIT: sound alone shows nothing).
+        t.phone = Some(t.chain().unit[last + 1]);
         let p = t.update_display(true).unwrap();
         assert_eq!(p.word, end + 1, "anticipated");
         assert_eq!(p.letter, if fix { 0 } else { paused.letter }, "fix {fix}");
@@ -764,8 +770,8 @@ fn frame(probs: &[f32; C]) -> [f32; C] {
 }
 
 /// About 3,000 frames through every path of the forward step: the isti'adha, the basmala, sloppy reading,
-/// noise, the closing formula, relocations (36:2, then 2:255), the 93–94 page with the tahlil, a slide
-/// into a look-alike ayah after a seed, and an-Nas up to the formulas at the chain's end.
+/// noise, a breath at an ayah's end, the closing formula, relocations (36:2, then 2:255), the 93–94 page with
+/// the tahlil, a slide into a look-alike ayah after a seed, and an-Nas up to the formulas at the chain's end.
 fn stream(ch: &Chain) -> Vec<Ev> {
     let rng = &mut Rng(0x9e3779b97f4a7c15);
     let mut out = Vec::new();
@@ -784,6 +790,14 @@ fn stream(ch: &Chain) -> Vec<Ev> {
         for _ in 0..frames {
             let mut p = [0f32; C];
             p.iter_mut().for_each(|v| *v = 0.5 + rng.f());
+            out.push(Ev::Frame(frame(&p), 5.5 + rng.f()));
+        }
+    };
+    // Sound the energy calls voice with no phone in it.
+    let breath = |out: &mut Vec<Ev>, rng: &mut Rng, frames: usize| {
+        for _ in 0..frames {
+            let mut p = [0.004f32 * (0.5 + rng.f()); C];
+            p[0] = 0.85 + 0.1 * rng.f();
             out.push(Ev::Frame(frame(&p), 5.5 + rng.f()));
         }
     };
@@ -826,6 +840,7 @@ fn stream(ch: &Chain) -> Vec<Ev> {
     noise(&mut out, rng, 50);
     recite(&mut out, rng, pos((67, 3, 1)), pos((67, 5, 1)), false);
     silence(&mut out, rng, 20);
+    breath(&mut out, rng, 15);
     let (a, b) = extra(CLOSING);
     recite(&mut out, rng, a, b, false);
     silence(&mut out, rng, 15);
@@ -928,6 +943,7 @@ fn push_matches_the_reference_with_other_options() {
         e.back_frames = 0;
         e.anticipate_strict = false;
         e.speech_drop = 0.0;
+        e.end_wait = false;
     };
     lockstep(&ch, opts, tweak, &stream(&ch));
 }
@@ -1233,7 +1249,17 @@ fn recite_soft(t: &mut Tracker, from: (u16, u16, u16), to: (u16, u16, u16), p: f
 
 fn recite_soft_units(t: &mut Tracker, from: usize, to: usize, p: f32, log: &mut Vec<Pointer>) {
     let units: Vec<u8> = t.chain().unit[from..to].to_vec();
-    for u in units {
+    for lp in soft_frames(&units, p) {
+        if let Some(q) = t.push(&lp, 6.0) {
+            log.push(q);
+        }
+    }
+}
+
+/// `recite_soft_units`' frames: five per unit, its spike first.
+fn soft_frames(units: &[u8], p: f32) -> Vec<[f32; C]> {
+    let mut out = Vec::new();
+    for &u in units {
         for k in 0..5 {
             let mut lp = [(0.1 / (C as f32 - 1.0)).ln(); C];
             lp[0] = 0.9f32.ln();
@@ -1242,9 +1268,101 @@ fn recite_soft_units(t: &mut Tracker, from: usize, to: usize, p: f32, log: &mut 
                 lp[u as usize] = p.ln();
                 lp[0] = ((1.0 - p) * 0.6).ln();
             }
-            if let Some(q) = t.push(&lp, 6.0) {
-                log.push(q);
-            }
+            out.push(lp);
+        }
+    }
+    out
+}
+
+/// Followed softly through 2:2-2:4 and paused on 2:4's last word, with QV_X_END_WAIT on or off.
+fn paused_after_2_4(end_wait: bool) -> Option<Tracker> {
+    let mut t = tracker()?;
+    t.exp.end_wait = end_wait;
+    silence(&mut t, 30);
+    recite_soft(&mut t, (2, 2, 1), (2, 5, 1), 0.5, &mut vec![]);
+    silence(&mut t, 25);
+    let p = t.current().unwrap();
+    assert_eq!((p.word, p.state), (word_of(&t, (2, 5, 1)) - 1, State::Paused));
+    Some(t)
+}
+
+/// After the pause at 2:4's end the reader breathes for 2 s (sound the energy calls voice, no phone in it): the place
+/// stays on 2:4's last word, Paused, and nothing moves; then 2:5 is shown at its first phone. Without QV_X_END_WAIT the
+/// breath showed 2:5's first word Locked.
+#[test]
+fn a_breath_at_an_ayahs_end_does_not_move_the_place() {
+    for end_wait in [true, false] {
+        let Some(mut t) = paused_after_2_4(end_wait) else { return };
+        let (last, next) = (word_of(&t, (2, 5, 1)) - 1, word_of(&t, (2, 5, 1)));
+        let mut during = vec![];
+        for _ in 0..50 {
+            breath(&mut t, 1);
+            during.push(t.current().unwrap());
+        }
+        let moved: Vec<_> = during.iter().filter(|p| p.word != last || p.state != State::Paused).map(|p| (p.loc, p.state)).collect();
+        if !end_wait {
+            assert!(during.iter().any(|p| (p.word, p.state) == (next, State::Locked)), "without the wait the breath no longer shows the fault");
+            continue;
+        }
+        assert!(moved.is_empty(), "the breath moved the place: {moved:?}");
+        let units = opening(&t, (2, 5, 1), 3);
+        t.push(&soft_frames(&units, 0.5)[0], 6.0);
+        assert_eq!(t.current().unwrap().word, next, "2:5 shown at its first phone");
+    }
+}
+
+/// After the pause, `lead_in` frames of breath and then 2:5 read softly: the frame (from 2:5's first phone) its first
+/// word is first shown, and the first the filter's best word is it.
+fn onset_after_2_4(lead_in: usize, end_wait: bool) -> Option<(Option<i64>, Option<i64>)> {
+    let mut t = paused_after_2_4(end_wait)?;
+    let next = word_of(&t, (2, 5, 1));
+    let (a, b) = (word_pos(&t, (2, 5, 1)), word_pos(&t, (2, 5, 3)));
+    let units: Vec<u8> = t.chain().unit[a..b].to_vec();
+    let mut lp = [(0.004f32).ln(); C];
+    lp[0] = 0.85f32.ln();
+    let (mut shown, mut reached) = (None, None);
+    for (f, lp) in std::iter::repeat_n(lp, lead_in).chain(soft_frames(&units, 0.5)).enumerate() {
+        t.push(&lp, 6.0);
+        let f = f as i64 - lead_in as i64;
+        shown = shown.or((t.current().unwrap().word == next).then_some(f));
+        reached = reached.or((t.best_word() == next).then_some(f));
+    }
+    Some((shown, reached))
+}
+
+/// A reader who goes on with 2:5 after the pause is followed as fast as before QV_X_END_WAIT, with or without a breath
+/// before its first phone: shown and reached by the filter on the same frames as without the wait and the breath
+/// (without the wait the breath showed 2:5's first word before any phone, and then 2:4's last word again).
+#[test]
+fn a_reader_who_starts_the_next_ayah_is_followed_as_fast_as_before() {
+    let Some(before) = onset_after_2_4(0, false) else { return };
+    assert!(before.0.is_some() && before.1.is_some(), "{before:?}");
+    for lead_in in [0, 3] {
+        assert_eq!(onset_after_2_4(lead_in, true), Some(before), "breath of {lead_in} frames");
+    }
+}
+
+/// The reader stops for 0.48 s before 2:4's last two units (a held sound read quietly), says them, then pauses: the
+/// word's own phones keep the next ayah waiting. Without QV_X_END_WAIT they showed 2:5's first word on the word's tail.
+#[test]
+fn the_last_words_own_phones_after_a_dip_do_not_show_the_next_ayah() {
+    for end_wait in [true, false] {
+        let Some(mut t) = tracker() else { return };
+        t.exp.end_wait = end_wait;
+        silence(&mut t, 30);
+        let (a, b) = (word_pos(&t, (2, 2, 1)), word_pos(&t, (2, 5, 1)));
+        recite_soft_units(&mut t, a, b - 3, 0.5, &mut vec![]);
+        silence(&mut t, 12);
+        assert_eq!(t.current().unwrap().state, State::Paused);
+        let mut log = vec![];
+        recite_soft_units(&mut t, b - 3, b - 1, 0.5, &mut log);
+        silence(&mut t, 25);
+        let next = word_of(&t, (2, 5, 1));
+        let shown: Vec<_> = log.iter().map(|p| (p.loc, p.state)).collect();
+        assert_eq!(log.iter().any(|p| p.word == next), !end_wait, "wait {end_wait}: {shown:?}");
+        if end_wait {
+            let p = t.current().unwrap();
+            assert_eq!((p.word, p.state), (next - 1, State::Paused));
         }
     }
 }

@@ -219,7 +219,7 @@ impl Tempo {
     /// The trace (QV_X_TEMPO_TRACE): a line every 10 s of audio and one at the end.
     pub fn tick(&mut self, frame: u64) {
         self.secs = frame as f32 * crate::FRAME_SECS;
-        if self.trace >= 1 && frame > 0 && frame % 250 == 0 {
+        if self.trace >= 1 && frame > 0 && frame.is_multiple_of(250) {
             eprintln!("tempo t {:.1} {}", self.secs, self.line());
         }
     }

@@ -125,6 +125,11 @@ pub struct Tracker {
     /// The same word, kept for the onset jump (`Tracker::jumps`) until it fires: the display lets `paused_end`
     /// go on the first voiced frame, mostly a breath before the onset's first phone.
     end_pause: Option<u32>,
+    /// QV_X_END_WAIT: no phone heard since the pause on `paused_end`; this frame is still that pause (the top on that
+    /// word, no phone yet: a breath, the room); the energy VAD heard voice this frame.
+    unheard: bool,
+    held: bool,
+    vad_now: bool,
     /// First unit of 1:2 and the first units of every other surah: where the basmala leads.
     after_basmala: (usize, Vec<usize>),
     exp: Experiments,
@@ -136,8 +141,8 @@ pub struct Tracker {
     speech_level: Option<f32>,
     /// This frame is speech by that level (or has phones).
     speechy: bool,
-    /// The quiet guard judged this frame, and its strongest phone (above 0.3), which alone may show the next ayah
-    /// after a pause then.
+    /// The quiet guard judged this frame, and its strongest phone (above 0.3, with the guard or QV_X_END_WAIT), which
+    /// alone may show the next ayah after a pause then.
     quiet_now: bool,
     phone: Option<u8>,
     frame: u64,
@@ -346,6 +351,9 @@ impl Tracker {
             anticipate: None,
             paused_end: None,
             end_pause: None,
+            unheard: false,
+            held: false,
+            vad_now: false,
             after_basmala,
             exp,
             twins: twin_table(),
@@ -499,7 +507,7 @@ impl Tracker {
             m[group(j)] += f64::from(a);
         }
         let total: f64 = m.iter().sum();
-        if !(total > 0.0) {
+        if total.is_nan() || total <= 0.0 {
             return false;
         }
         let prior = f64::from(self.exp.page_prior);
@@ -731,6 +739,13 @@ impl Tracker {
         let n = EVIDENCE_FRAMES as u64;
         let phones = (0..8).any(|k| self.peak_recent[((self.frame + n - k) % n) as usize] > 0.3);
         let voiced = vad_voiced || (self.frame >= 8 && phones);
+        // QV_X_END_WAIT: after a pause on an ayah's last word, sound with no phone in it (a breath, the room) is still the
+        // pause while the filter is on that word: it shows Paused and nothing drifts on it (DESIGN §39).
+        if peak > 0.3 {
+            self.unheard = false;
+        }
+        self.held = self.unheard && self.paused_end == Some(self.chain.word[self.top]);
+        self.vad_now = vad_voiced;
         // QV_X_ONSET_GAP: a breath, counted from the energy alone (a phone keeps `voiced` on for 8
         // frames, so a 0.4 s breath never made an onset), arms the onset jump; it fires on the first
         // confident phone after it, where the landing's emission says which word starts (the first
@@ -775,7 +790,7 @@ impl Tracker {
                 self.drift_armed = true;
             }
         }
-        let may_drift = !quiet || self.drift_armed;
+        let may_drift = (!quiet || self.drift_armed) && !self.held;
         let best_now = self.top;
         let evidence = if self.exp.drift_gap == 0 {
             self.peak_recent.iter().any(|&x| x > 0.15)
@@ -1102,7 +1117,7 @@ impl Tracker {
             self.voiced_secs += FRAME_SECS;
         }
         self.quiet_now = quiet;
-        self.phone = (quiet && peak > 0.3).then(|| raw[1..].iter().position(|&v| v == peak).map_or(0, |i| i as u8 + 1));
+        self.phone = ((quiet || self.exp.end_wait) && peak > 0.3).then(|| raw[1..].iter().position(|&v| v == peak).map_or(0, |i| i as u8 + 1));
         let shown = self.update_display(voiced);
         if self.tempo.is_some() {
             self.learn_tempo(vad_voiced);
@@ -1158,7 +1173,7 @@ impl Tracker {
         let ambiguous = !equivalents.is_empty();
         // Under the quiet guard a pause lasts until a phone re-arms the drift: a room the energy VAD calls voiced
         // (raised by the level match) neither moves the pointer nor shows it Locked again.
-        let paused = (!voiced && self.silent_frames >= 5) || (self.quiet_now && !self.drift_armed);
+        let paused = (!voiced && self.silent_frames >= 5) || (self.quiet_now && !self.drift_armed) || self.held;
         let mut state = if c < 0.35 || self.low_q_frames > 200 || pushed_out {
             State::Searching
         } else if c < 0.6 || ambiguous {
@@ -1259,20 +1274,28 @@ impl Tracker {
         if state == State::Paused {
             self.paused_end = last_of_ayah.then_some(wj);
             self.end_pause = self.paused_end;
-            self.anticipate = None;
-        } else if self.quiet_now && self.exp.anticipate_strict {
-            // Under the quiet guard only a phone of the next ayah's opening shows it: one of the paused word's
-            // own (a quiet tail of it) keeps waiting, any other drops the wait.
+            // QV_X_END_WAIT: an ayah start shown on evidence stays through a pause (the reader began it and stopped).
+            if !self.exp.end_wait {
+                self.anticipate = None;
+            }
+            if !self.held {
+                self.unheard = self.exp.end_wait && last_of_ayah;
+            }
+        } else if (self.quiet_now || self.exp.end_wait) && self.exp.anticipate_strict {
+            // Only evidence shows the next ayah: a phone of its opening, or (QV_X_END_WAIT, without the quiet guard) any
+            // other while the energy VAD hears voice. One of the paused word's own (a quiet tail of it) keeps waiting, and
+            // so does any other in near silence (a held sound's tail); under the quiet guard any other drops the wait.
             if let (Some(pw), Some(u)) = (self.paused_end, self.phone) {
                 let ch = &self.chain;
                 let has = |k: usize| ch.unit[k] == u || ch.alt[k] == u;
                 let end = ch.word_start.get(pw as usize + 1).map_or(ch.len(), |&x| x as usize);
                 let own = pw == wj && (self.top..end).any(has);
-                if !own {
+                let opening = (end..(end + 3).min(ch.len())).any(has);
+                let voice = !self.quiet_now && self.vad_now;
+                if !own && (self.quiet_now || opening || voice) {
                     self.paused_end = None;
                     let basmala = (ch.loc[wj as usize].0, ch.loc[wj as usize].1) == (1, 1);
-                    let opening = (end..(end + 3).min(ch.len())).any(has);
-                    if opening && pw == wj && !basmala && state == State::Locked && leads_on(ch, wj) {
+                    if (opening || voice) && pw == wj && !basmala && state == State::Locked && leads_on(ch, wj) {
                         self.anticipate = Some((wj + 1, 150));
                     }
                 }
@@ -1293,11 +1316,13 @@ impl Tracker {
             }
         }
         if let Some((w_next, left)) = self.anticipate {
-            if wj >= w_next || left == 0 || state != State::Locked {
+            // Kept while Locked (and, QV_X_END_WAIT, while Paused); its frames count only while Locked.
+            let kept = state == State::Locked || (self.exp.end_wait && state == State::Paused);
+            if wj >= w_next || left == 0 || !kept {
                 self.anticipate = None;
             } else if wj + 1 == w_next {
                 word = w_next;
-                self.anticipate = Some((w_next, left - 1));
+                self.anticipate = Some((w_next, left - u32::from(state == State::Locked)));
             } else {
                 self.anticipate = None;
             }
@@ -1346,24 +1371,24 @@ impl Tracker {
         // look-alike ayah (a common memorisation mistake). It is reported once the pointer has
         // stayed Locked in the twin for a second and moved past its first word (brief wrong jumps
         // and drifting after the reader stops are not slides), then shown for ~3 s.
-        if let Some(prev) = self.shown {
-            if !(prev.word..=prev.word + 3).contains(&word) {
-                let ch = &self.chain;
-                // Established in A: the last unique word shown is in A or the two ayahs before it
-                // (the display may already have run a word or two past the shared run).
-                let context = |f: u32| {
-                    self.last_unique.is_some_and(|u| {
-                        let (vu, vf) = (ch.verse[u as usize], ch.verse[f as usize]);
-                        u <= f + 2 && ch.loc[u as usize].0 == ch.loc[f as usize].0 && vu <= vf + 1 && vf.saturating_sub(vu) <= 2
-                    })
-                };
-                let near = |f: &&u32| f.abs_diff(prev.word) <= 4 && context(**f);
-                // The display lags, so it may land a few words into the twin's continuation.
-                let same_ayah = |t: u32| ch.verse[t as usize] == ch.verse[word as usize];
-                let hit = (word.saturating_sub(8)..=word).find_map(|t| self.slide_from.get(&t).filter(|_| same_ayah(t))?.iter().find(near).map(|&f| (f, t)));
-                if let Some((f, t)) = hit {
-                    self.slide_pending = Some((f, t, self.frame));
-                }
+        if let Some(prev) = self.shown
+            && !(prev.word..=prev.word + 3).contains(&word)
+        {
+            let ch = &self.chain;
+            // Established in A: the last unique word shown is in A or the two ayahs before it
+            // (the display may already have run a word or two past the shared run).
+            let context = |f: u32| {
+                self.last_unique.is_some_and(|u| {
+                    let (vu, vf) = (ch.verse[u as usize], ch.verse[f as usize]);
+                    u <= f + 2 && ch.loc[u as usize].0 == ch.loc[f as usize].0 && vu <= vf + 1 && vf.saturating_sub(vu) <= 2
+                })
+            };
+            let near = |f: &&u32| f.abs_diff(prev.word) <= 4 && context(**f);
+            // The display lags, so it may land a few words into the twin's continuation.
+            let same_ayah = |t: u32| ch.verse[t as usize] == ch.verse[word as usize];
+            let hit = (word.saturating_sub(8)..=word).find_map(|t| self.slide_from.get(&t).filter(|_| same_ayah(t))?.iter().find(near).map(|&f| (f, t)));
+            if let Some((f, t)) = hit {
+                self.slide_pending = Some((f, t, self.frame));
             }
         }
         if let Some((f, t, since)) = self.slide_pending {
@@ -1671,6 +1696,9 @@ struct Experiments {
     lead_hold: bool,
     /// The 1.2 s evidence window near a held sound reads the ghunnah the colours mark.
     ghunnah_win: bool,
+    /// After a pause on an ayah's last word the next ayah needs the model's evidence: sound without a phone is still
+    /// the pause, and only a phone shows the next ayah's start, which then stays through a pause (DESIGN §39).
+    end_wait: bool,
 }
 
 impl Experiments {
@@ -1734,6 +1762,9 @@ impl Experiments {
             waqf_gate: num("QV_X_WAQF_GATE").is_none_or(|v| v != 0.0),
             lead_hold: num("QV_X_LEAD_HOLD").is_some_and(|v| v != 0.0),
             ghunnah_win: num("QV_X_GHUNNAH_WIN").is_some_and(|v| v != 0.0),
+            // On (22 Nov): new words shown inside the pauses of the user's 7 recordings (P2) 22 -> 6, Locked 11 -> 4; Abdal
+            // 96.30 -> 96.64, scenario and drift benches flat, amateur dev -0.2 (DESIGN §39). QV_X_END_WAIT=0 turns it off.
+            end_wait: num("QV_X_END_WAIT").is_none_or(|v| v != 0.0),
         }
     }
 }
