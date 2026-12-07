@@ -242,8 +242,10 @@ pub(crate) fn score_all<'a>(listener: &Listener, r: &Reference, built: impl Inde
             let t: Vec<String> = truth.iter().map(|x| format!(r#"{{"start":{:.3},"end":{:.3},"surah":{},"ayah":{},"event":{}}}"#, x.start, x.end, x.surah, x.ayah, x.event)).collect();
             std::fs::write(stem.with_extension("json"), format!("[{}]", t.join(",")))?;
         }
-        let post = listener.run(&listener.fbank(audio));
-        let mut tracker = Tracker::new(Chain::new(r), Options::default());
+        let mut feed = crate::bench_feed::Feed::from_env();
+        let post = feed.posteriors(listener, &listener.fbank(audio));
+        let mut tracker = Tracker::new(Chain::new(r), feed.options(Options::default()));
+        let mut lead = crate::bench_feed::Lead::new(&feed, listener.chunk);
         let mut shown = Vec::with_capacity(post.logp.len());
         for (f, (lp, e)) in post.logp.iter().zip(&post.energy).enumerate() {
             // Visible-page prior as the extension sends it: the reader has the page of the
@@ -260,6 +262,7 @@ pub(crate) fn score_all<'a>(listener: &Listener, r: &Reference, built: impl Inde
                 }
             }
             tracker.push_frame(lp, *e, post.voice[f]);
+            lead.after(f, &mut tracker);
             shown.push(tracker.current());
         }
         let frames: Vec<Frame> = shown.iter().map(|p| p.map(|p| (p.loc.0, p.loc.1, matches!(p.state, State::Locked | State::Paused | State::Drifting)))).collect();

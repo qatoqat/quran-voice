@@ -157,7 +157,8 @@ impl Engine {
         }
         self.tracker.set_lead(latency);
         let (mut last, mut stepped) = (None, false);
-        while qv_model::out_frames(self.frames()) > self.done + CHUNK && 4 * self.done + 4 * CHUNK + 3 <= self.frames() {
+        // The step reads rows `4·done..4·(done + CHUNK) + 3`: it runs as soon as they exist (`qv listen`'s `step_ready`).
+        while 4 * (self.done + CHUNK) + 3 <= self.frames() {
             stepped = true;
             for (k, row) in self.step().iter().enumerate() {
                 let (e, v) = (self.frame_energy(self.done + k), self.frame_voice(self.done + k));

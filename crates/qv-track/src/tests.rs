@@ -1593,3 +1593,6 @@ fn a_reader_who_slides_into_a_look_alike_is_followed() {
         assert_eq!((p.loc.0, p.loc.1 + 1, p.state), (to.0, to.1, State::Locked), "{twin:?}: {shown:?}");
     }
 }
+
+#[path = "ant_tests.rs"]
+mod ant;

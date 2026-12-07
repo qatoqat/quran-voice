@@ -482,6 +482,19 @@ events on `ws://127.0.0.1:<port>`. The extension's service worker connects (host
 permission flow. This is the development loop for the tracker and the first usable product on the
 user's own machine.
 
+**Live banded models (30 Nov).** `qv listen --run <dir>` picks the engine from the folder
+(`crates/qv/src/banded.rs`). `model.bpk` + `config.json` + `norm.json` runs the Burn chunked model
+as before (`--chunk`, QV_CHUNK). `model.qvw` + `banded.json` `{"r":R,"band":64}` runs a qv-nn
+banded model frame by frame on one thread (`qv_nn::model::stream::Stream`, the `nn_post` loader,
+level matched to −3.64): frame f is released once `last_sample(f+1+R)` is heard, and the frames of
+one audio arrival form one tracker block. Posteriors are bit-identical to `qv nn-post`, and
+`--fast` pointer messages are byte-identical to bench-latency's `follow_law` replay at
+`Law::Frame{R}` in the on mode. COST (0.856/0.854/0.829) is the per-frame step time that only the
+matrix's mic modes add; live, the wait is measured. `--chunk` is refused on a banded folder;
+`--state` keys on `model.qvw` + `banded.json`. RoPE angles past the 1<<15-frame table are made per
+position, so sessions are unbounded. Folders: `models/x7r1` (`gb/fsync+kd:r1`), `models/sw-r1`,
+`models/sw-r0` (Round-2 sw at R1 / R0); the step costs ≈ 0.8 ms per 40 ms frame.
+
 ### 6.4 Stage 2: all in the extension
 
 - **Microphone.** Permission belongs to the origin `chrome-extension://<id>`. An offscreen document

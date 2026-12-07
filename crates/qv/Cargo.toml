@@ -11,8 +11,9 @@ qv-text.workspace = true
 qv-audio.workspace = true
 qv-model.workspace = true
 burn.workspace = true
-qv-track.workspace = true
+qv-track = { workspace = true, features = ["oracle"] }
 qv-motion.workspace = true
+qv-nn = { path = "../qv-nn" }
 parquet = { version = "60.1.0", default-features = false, features = ["arrow", "snap", "zstd"] }
 arrow-array = "60.1.0"
 arrow-schema = "60.1.0"

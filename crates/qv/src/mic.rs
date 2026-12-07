@@ -17,6 +17,8 @@ const STALL: Duration = Duration::from_secs(1);
 const REPORT: Duration = Duration::from_secs(10);
 /// A played file's step, as a device's buffer.
 const STEP: Duration = Duration::from_millis(10);
+/// A played file's pieces at 16 kHz: `STEP`'s worth.
+pub const PIECE: usize = 160;
 /// How soon the microphone is opened again after its stream ended or would not open.
 #[cfg(feature = "mic")]
 const RETRY: Duration = Duration::from_secs(2);
@@ -308,7 +310,8 @@ fn open(tx: &Sender<Chunk>, news: &Sender<News>, over: Sender<()>) -> Result<cpa
         stream.play()?;
         Ok(stream)
     };
-    let small = small_buffer(input.rate);
+    // QV_MIC_FRAMES overrides the ~10 ms buffer (latency experiments; PIPEWIRE_LATENCY sets the graph's quantum).
+    let small = std::env::var("QV_MIC_FRAMES").ok().and_then(|v| v.parse().ok()).unwrap_or_else(|| small_buffer(input.rate));
     let (stream, why) = match *cfg.buffer_size() {
         cpal::SupportedBufferSize::Range { min, max } if (min..=max).contains(&small) => match start(cpal::BufferSize::Fixed(small)) {
             Ok(s) => (s, String::new()),
@@ -322,12 +325,13 @@ fn open(tx: &Sender<Chunk>, news: &Sender<News>, over: Sender<()>) -> Result<cpa
     Ok(stream)
 }
 
-/// About 10 ms of frames, as the nearest power of two (512 at 48 kHz): ALSA's default device here
+/// About 2.5 ms of frames, as the nearest power of two (128 at 48 kHz): ALSA's default device here
 /// is PipeWire, which takes the period as the latency to run its whole graph at, in power-of-two
-/// quanta by default.
+/// quanta by default. Measured on a USB mic (27 Nov 2026): 512 frames and the default quantum gave
+/// 26.7 ms of capture latency, 128 frames with PIPEWIRE_LATENCY=128/48000 6.7 ms, no xruns under load.
 #[cfg_attr(not(feature = "mic"), allow(dead_code))]
 fn small_buffer(rate: u32) -> u32 {
-    let n = u64::from(rate / 100);
+    let n = u64::from(rate / 400);
     let p = n.next_power_of_two();
     (if p * p <= 2 * n * n { p } else { p / 2 }) as u32
 }
@@ -353,24 +357,22 @@ fn capture(input: &Device, tx: Sender<Chunk>, news: Sender<News>) -> impl FnMut(
     }
 }
 
-/// Plays a decoded file (`x`, mono at `rate`; `y`, it at 16 kHz) as a device would, 10 ms at a time
-/// from now (all at once with `fast`): the pages get levels of `x`, the pointer the same 100 ms
-/// chunks of `y` as ever.
+/// Plays a decoded file (`x`, mono at `rate`; `y`, it at 16 kHz) as a device would, 10 ms at a time from now (all at
+/// once with `fast`): the pages get levels of `x`, the pointer each 10 ms of `y` once it has been played. (Until 26 Nov
+/// the pointer got 100 ms pieces, which held a step up to 90 ms past its last sample.)
 pub fn play(x: &[f32], rate: u32, y: &[f32], fast: bool, tx: &Sender<Chunk>, news: &Sender<News>) {
     let mut meter = Meter::new(rate);
     // Where the file is after `n` steps.
     let at = |n: usize| ((n as u64 * u64::from(rate) / 100) as usize).min(x.len());
     let start = Instant::now();
-    for (k, chunk) in y.chunks(1600).enumerate() {
-        for n in 10 * k..10 * k + chunk.len().div_ceil(160) {
-            if !fast {
-                std::thread::sleep((start + STEP * (n as u32 + 1)).saturating_duration_since(Instant::now()));
-            }
-            if let Some(level) = meter.push(&x[at(n)..at(n + 1)], 1) {
-                let _ = news.send(News::Level(level));
-            }
+    for (n, piece) in y.chunks(PIECE).enumerate() {
+        if !fast {
+            std::thread::sleep((start + STEP * (n as u32 + 1)).saturating_duration_since(Instant::now()));
         }
-        if tx.send(Chunk { samples: chunk.to_vec(), lag: None }).is_err() {
+        if let Some(level) = meter.push(&x[at(n)..at(n + 1)], 1) {
+            let _ = news.send(News::Level(level));
+        }
+        if tx.send(Chunk { samples: piece.to_vec(), lag: None }).is_err() {
             return;
         }
     }
@@ -437,8 +439,8 @@ mod tests {
     }
 
     #[test]
-    fn the_small_buffer_is_a_power_of_two_near_10_ms() {
-        assert_eq!([48000, 44100, 96000, 16000, 8000].map(small_buffer), [512, 512, 1024, 128, 64]);
+    fn the_small_buffer_is_a_power_of_two_near_2_5_ms() {
+        assert_eq!([48000, 44100, 96000, 16000, 8000].map(small_buffer), [128, 128, 256, 32, 16]);
     }
 
     #[test]

@@ -18,6 +18,15 @@ pub const SAMPLE_RATE: u32 = 16_000;
 
 /// Decodes any supported container to mono f32 at its native rate.
 pub fn decode(source: Box<dyn MediaSource>) -> Result<(Vec<f32>, u32)> {
+    decode_with(source, false)
+}
+
+/// As `decode`, but a packet that fails to decode is an error instead of a silent gap.
+pub fn decode_strict(source: Box<dyn MediaSource>) -> Result<(Vec<f32>, u32)> {
+    decode_with(source, true)
+}
+
+fn decode_with(source: Box<dyn MediaSource>, strict: bool) -> Result<(Vec<f32>, u32)> {
     let mss = MediaSourceStream::new(source, Default::default());
     let mut format = symphonia::default::get_probe()
         .probe(&Hint::new(), mss, FormatOptions::default(), MetadataOptions::default())
@@ -41,6 +50,7 @@ pub fn decode(source: Box<dyn MediaSource>) -> Result<(Vec<f32>, u32)> {
                 buf.copy_to_slice_interleaved(&mut interleaved);
                 mono.extend(interleaved.chunks(ch).map(|f| f.iter().sum::<f32>() / ch as f32));
             }
+            Err(Error::DecodeError(e)) if strict => anyhow::bail!("a packet does not decode: {e}"),
             Err(Error::DecodeError(_)) => {}
             Err(e) => return Err(e.into()),
         }

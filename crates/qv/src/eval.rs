@@ -68,7 +68,8 @@ pub fn pointer(run_dir: &Path, reference: &Path, audio: &Path, timing: &Path, op
         return report(audio, &truth, &shown, &chain);
     }
     let listener = Listener::load(run_dir, None)?;
-    let post = listener.run(&listener.fbank(&qv_audio::decode_file_16k(audio)?));
+    let mut feed = crate::bench_feed::Feed::from_env();
+    let post = feed.posteriors(&listener, &listener.fbank(&qv_audio::decode_file_16k(audio)?));
     if let Some((a, b)) = std::env::var("QV_DUMP_POST").ok().and_then(|s| s.split_once(',').map(|(a, b)| (a.parse::<f32>().ok(), b.parse::<f32>().ok()))) {
         let (a, b) = (a.unwrap_or(0.0), b.unwrap_or(0.0));
         for (f, lp) in post.logp.iter().enumerate().filter(|(f, _)| (a..b).contains(&(*f as f32 * FRAME_SECS))) {
@@ -78,7 +79,8 @@ pub fn pointer(run_dir: &Path, reference: &Path, audio: &Path, timing: &Path, op
             eprintln!("  {:6.2} {}", f as f32 * FRAME_SECS, s.join(" "));
         }
     }
-    let mut tracker = Tracker::new(chain.clone(), opts);
+    let mut tracker = Tracker::new(chain.clone(), feed.options(opts));
+    let mut lead = crate::bench_feed::Lead::new(&feed, listener.chunk);
     let mut shown = Vec::with_capacity(post.logp.len());
     for (f, (lp, e)) in post.logp.iter().zip(&post.energy).enumerate() {
         // Simulates the extension: once a second it reports the words on screen, a window of
@@ -94,6 +96,7 @@ pub fn pointer(run_dir: &Path, reference: &Path, audio: &Path, timing: &Path, op
             }
         }
         tracker.push_frame(lp, *e, post.voice[f]);
+        lead.after(f, &mut tracker);
         shown.push(tracker.current());
     }
     report(audio, &truth, &shown, tracker.chain())

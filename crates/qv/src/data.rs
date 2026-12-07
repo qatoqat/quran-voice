@@ -797,7 +797,7 @@ fn qv_model_frames(t: usize) -> usize {
 
 /// The level-match shift (see `Listener::match_level`) from each frame's mean raw log-mel: the louder
 /// half of frames to -3.64 on average.
-fn match_shift(mut level: Vec<f32>) -> f32 {
+pub(crate) fn match_shift(mut level: Vec<f32>) -> f32 {
     level.sort_by(f32::total_cmp);
     let n = level.len();
     if n == 0 {

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/qv-text", "crates/qv-audio", "crates/qv-model", "crates/qv-track", "crates/qv-engine", "crates/qv-motion", "crates/qv", "crates/qv-web", "crates/qv-ext"]
+members = ["crates/qv-text", "crates/qv-audio", "crates/qv-model", "crates/qv-track", "crates/qv-engine", "crates/qv-motion", "crates/qv", "crates/qv-web", "crates/qv-ext", "crates/qv-nn"]
 
 [workspace.package]
 edition = "2024"

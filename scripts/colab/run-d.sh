@@ -186,12 +186,14 @@ m = re.search(r'eval step 3000 mid-stream[^\n]*?0\.8 s pause[^\n|]*?khaalid ([\d
   if python3 -c "import sys; sys.exit(0 if $head < $base_head - 4 or $per > $base_per + 3 or $onset > 12 else 1)"; then
     stage "GATE: head $head% (base $base_head% - 4), PER $per% (base $base_per% + 3) or onsets $onset% (12%): stopping"; pkill -x qv
   fi ) &
+# 29 Nov 2026: --context/--concat/--gap/--gap-long dropped (they spliced a second clip into an item: a cut previous ayah,
+# joins under 1 s, two tlog users); the run this script made used them (models.toml has its recipe).
 $QV train --device cuda --run $OUT --feats $TMP/feats-pro,$TMP/feats-pro,$TMP/feats-tlog,$TMP/feats-dev \
   --valid-reciters tlogdev,khaalid_abdullaah_al-qahtaanee,muhammad_jibreel $START --scores $TMP/pace.tsv --max-unit-loss 4.5 \
   --steps 100000 --warmup 500 --lr 3e-4 --max-frames 32000 --eval-every 500 --onset-items 1000 --keep-ckpts --max-hours $HOURS \
   --anneal-hours $(python3 -c "print($HOURS - 0.25)") \
   --stream-only --chunks 8 --lefts 8 --level-match --room-aug 0.5 --noise-snr 0,30 --mumble 0.15 --tempo $TEMPO \
-  --context 0.4,2,6 --concat 0.15 --gap 20,160 --edge-pause 0.5,100 2>&1 | grep --line-buffered -vE "^\s*$" | tail -n 20
+  --edge-pause 0.5,100 2>&1 | grep --line-buffered -vE "^\s*$" | tail -n 20
 stage "training stopped"
 grep -q "GATE\|GUARD" $OUT/stage.txt && exit 0
 # The last 4 checkpoints are the last 2000 steps or fewer, at a low rate.

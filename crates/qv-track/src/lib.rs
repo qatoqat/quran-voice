@@ -2,6 +2,10 @@ pub mod align;
 pub mod calib;
 mod chain;
 pub mod check;
+pub mod filter;
+pub mod hyp;
+#[cfg(feature = "oracle")]
+pub mod oracle;
 pub mod plan;
 pub mod player;
 pub mod presence;
@@ -120,6 +124,8 @@ pub struct Tracker {
     /// Display anticipation: after a pause on an ayah's last word, show the next ayah's first word
     /// from the onset until evidence agrees or contradicts (frames left).
     anticipate: Option<(u32, u32)>,
+    /// Display forecasts (the mass-word pick, anticipation); off: the place shown is the best position's word.
+    forecast: bool,
     /// Ayah-final word the reader paused on (anticipation fires only from there).
     paused_end: Option<u32>,
     /// The same word, kept for the onset jump (`Tracker::jumps`) until it fires: the display lets `paused_end`
@@ -216,6 +222,8 @@ pub struct Tracker {
     top: usize,
     block_max: Vec<u32>,
     isa: step::Isa,
+    /// The last frame's flow weights (`weights`).
+    weights: filter::Weights,
     /// Blank offset, fixed or measured as the reader goes (QV_X_BLANK, QV_X_CAL; off by default).
     cal: Option<calib::Calib>,
     /// QV_X_QUIET (DESIGN §33): the voice-band level's call; the no-evidence drift, which a pause disarms and a
@@ -241,6 +249,10 @@ pub struct Tracker {
     priors: timing::Tempo,
     /// The top, and the frames pushed when it got there (QV_X_LEAD_HOLD).
     top_at: (usize, u64),
+    /// M1's prompted decisions (QV_X_HYP_LAND/VETO/LOST/ESCAPE; None: all off).
+    pd: Option<Box<hyp::pd::Engine>>,
+    #[cfg(feature = "oracle")]
+    hooks: oracle::Hooks,
 }
 
 /// Whether a reader who paused at the end of `w`'s ayah goes on with the chain word after it: never into or out of a
@@ -349,6 +361,7 @@ impl Tracker {
             push_frames: 0,
             last_best: 0,
             anticipate: None,
+            forecast: true,
             paused_end: None,
             end_pause: None,
             unheard: false,
@@ -404,6 +417,7 @@ impl Tracker {
             top: 0,
             block_max: vec![0; n.div_ceil(BLOCK)],
             isa: step::Isa::detect(),
+            weights: filter::Weights::default(),
             cal: exp.cal.map(calib::Calib::new),
             presence: presence::Presence::new(exp.quiet_thr, exp.quiet_carry, exp.quiet_mod),
             drift_armed: true,
@@ -418,6 +432,9 @@ impl Tracker {
             plan_ok: false,
             priors: timing::Tempo::new(exp.hold_min, 0),
             top_at: (0, 0),
+            pd: exp.pd.on().then(|| Box::new(hyp::pd::Engine::new(exp.pd))),
+            #[cfg(feature = "oracle")]
+            hooks: oracle::Hooks::default(),
         };
         t.rescan();
         t
@@ -676,6 +693,9 @@ impl Tracker {
 
     /// `push` with the frame's voice-band level (`qv_audio::level::voice` over its rows; NaN: not known, as `push`).
     pub fn push_frame(&mut self, logp: &[f32], energy: f32, voice: f32) -> Option<Pointer> {
+        #[cfg(feature = "oracle")]
+        self.hooks.begin();
+        self.pd_begin(logp);
         // A page the reader turned to while the pointer was elsewhere pulls the search once they have left the
         // place shown (1 s of silence there, not on a formula: they may go on into the page), and is no longer
         // waited for once they are shown on it. Each fall into Searching from a place off the page, or from a
@@ -911,12 +931,16 @@ impl Tracker {
         };
         // Poor fit may also mean the reader moved (a restart): allow more jump mass.
         let lt = lt.max(0.01 * self.push);
+        #[cfg(feature = "oracle")]
+        let lt = self.hooks.lt(lt);
+        let lt = self.pd_lt(lt);
         let pa_full = self.push * a_speed;
         let (w_lo, w_hi) = (best_now.saturating_sub(30), best_now + 90);
 
         let free_opt = self.exp.free_opt;
         let opt_skip = if free_opt { 1.0 } else { 0.3 };
         let twin_credit = self.exp.twin_credit;
+        self.weights = filter::Weights { q, w_stay, adv: a, lt, eps: self.opts.eps_ins, opt_skip, free_opt };
         let ch = &self.chain;
         let basmala_split = !self.exp.old_basmala;
         let fat2 = self.after_basmala.0;
@@ -1065,6 +1089,8 @@ impl Tracker {
             let m = ch.word[best_now]; // alpha is unchanged since the frame began
             let mut js = Vec::new();
             self.jumps(m, lt, searching, at_onset, &mut js);
+            #[cfg(feature = "oracle")]
+            let keep = self.hooks.land(&mut js, lt, at_onset || searching);
             // Experiment (off: -1.1 pt ayah-correct in the scenario bench): land a jump in the blank
             // before the word's first unit instead of on the unit's own spike.
             let land = |pos: usize| if land_blank { temper(blank + emit(pos)) } else { temper(emit(pos)) };
@@ -1074,6 +1100,10 @@ impl Tracker {
             // The global share, last at each word start (`land_and_sum`): `land(pos) * lt * 0.05` depends on the class alone.
             for (g, &m) in gk.iter_mut().zip(&em) {
                 *g = (if land_blank { temper(blank + m) } else { temper(m) }) * lt * 0.05;
+                #[cfg(feature = "oracle")]
+                if keep != 1.0 {
+                    *g *= keep;
+                }
             }
         }
         if at_onset {
@@ -1112,6 +1142,7 @@ impl Tracker {
                 self.rescan();
             }
         }
+        self.pd_land();
         self.frame += 1;
         if voiced {
             self.voiced_secs += FRAME_SECS;
@@ -1119,6 +1150,8 @@ impl Tracker {
         self.quiet_now = quiet;
         self.phone = ((quiet || self.exp.end_wait) && peak > 0.3).then(|| raw[1..].iter().position(|&v| v == peak).map_or(0, |i| i as u8 + 1));
         let shown = self.update_display(voiced);
+        #[cfg(feature = "oracle")]
+        self.hooks.end();
         if self.tempo.is_some() {
             self.learn_tempo(vad_voiced);
         }
@@ -1185,6 +1218,11 @@ impl Tracker {
         } else {
             State::Locked
         };
+        #[cfg(feature = "oracle")]
+        {
+            state = self.hooks.veto(state, &self.chain, self.chain.word[j]);
+        }
+        state = self.pd_cap(state);
         if self.low_q_frames > 200 {
             self.speed = 4.8;
         }
@@ -1260,7 +1298,7 @@ impl Tracker {
         let mut word = self.chain.word[jd];
         // Word-level decision: the word holding the most probability near the best position, not
         // the word of the single best position (split mass at a boundary made that a coin flip).
-        let argmax = std::env::var("QV_POSITION_ARGMAX").is_ok();
+        let argmax = !self.forecast || std::env::var("QV_POSITION_ARGMAX").is_ok();
         if lead == 0 && !argmax {
             word = self.mass_word(j, word);
         }
@@ -1315,12 +1353,17 @@ impl Tracker {
                 self.anticipate = Some((wj + 1, 50));
             }
         }
+        if !self.forecast {
+            self.anticipate = None;
+        }
+        let mut anticipated = false;
         if let Some((w_next, left)) = self.anticipate {
             // Kept while Locked (and, QV_X_END_WAIT, while Paused); its frames count only while Locked.
             let kept = state == State::Locked || (self.exp.end_wait && state == State::Paused);
             if wj >= w_next || left == 0 || !kept {
                 self.anticipate = None;
             } else if wj + 1 == w_next {
+                anticipated = word != w_next;
                 word = w_next;
                 self.anticipate = Some((w_next, left - u32::from(state == State::Locked)));
             } else {
@@ -1466,6 +1509,10 @@ impl Tracker {
         }
         self.state_before = self.state;
         self.state = Some(state);
+        // QV_X_ANT_TENT: a word only anticipation moved to is shown Tentative until the filter's own top reaches it.
+        if anticipated && self.exp.ant_tent && shown_state == State::Locked {
+            shown_state = State::Tentative;
+        }
         let ptr = Pointer { alts, n_alts, word, loc, letter, state: shown_state, confidence: c, speed: self.speed, slid };
         let changed = self.shown.is_none_or(|s| s.word != ptr.word || s.state != ptr.state || s.letter != ptr.letter);
         self.shown = Some(ptr);
@@ -1600,6 +1647,17 @@ impl Tracker {
         self.opts.lead_secs = secs.clamp(0.0, 1.5);
     }
 
+    /// Display forecasts on (the default) or off: off, the place shown is the word of the best position (no mass-word
+    /// pick, no anticipation of the next ayah); with `set_lead(0)` nothing shown is projected.
+    pub fn set_forecast(&mut self, on: bool) {
+        self.forecast = on;
+    }
+
+    /// QV_X_ANT_TENT for this tracker alone: the anticipated next ayah's start shown Tentative until the filter reaches it.
+    pub fn set_ant_tent(&mut self, on: bool) {
+        self.exp.ant_tent = on;
+    }
+
     /// The blank offset now and the evidence behind it (decayed spike candidates); (0, 0) when off.
     pub fn calibration(&self) -> (f32, f32) {
         self.cal.as_ref().map_or((0.0, 0.0), |c| c.value())
@@ -1626,6 +1684,11 @@ impl Tracker {
 
     pub fn current(&self) -> Option<Pointer> {
         self.shown
+    }
+
+    /// The flow weights of the last frame pushed.
+    pub fn weights(&self) -> filter::Weights {
+        self.weights
     }
 }
 
@@ -1699,6 +1762,11 @@ struct Experiments {
     /// After a pause on an ayah's last word the next ayah needs the model's evidence: sound without a phone is still
     /// the pause, and only a phone shows the next ayah's start, which then stays through a pause (DESIGN §39).
     end_wait: bool,
+    /// The anticipated next ayah's start is shown Tentative, not Locked (tilawa.md idea 1).
+    ant_tent: bool,
+    /// The hypothesis set's switchable members, and M1's prompted decisions over it (QV_X_HYP_*, all off by default).
+    hyp: hyp::Opts,
+    pd: hyp::pd::Opts,
 }
 
 impl Experiments {
@@ -1765,6 +1833,10 @@ impl Experiments {
             // On (22 Nov): new words shown inside the pauses of the user's 7 recordings (P2) 22 -> 6, Locked 11 -> 4; Abdal
             // 96.30 -> 96.64, scenario and drift benches flat, amateur dev -0.2 (DESIGN §39). QV_X_END_WAIT=0 turns it off.
             end_wait: num("QV_X_END_WAIT").is_none_or(|v| v != 0.0),
+            // Off until its gate passes (28 Nov): QV_X_ANT_TENT=1.
+            ant_tent: num("QV_X_ANT_TENT").is_some_and(|v| v != 0.0),
+            hyp: hyp::Opts::from_env(),
+            pd: hyp::pd::Opts::from_env(),
         }
     }
 }

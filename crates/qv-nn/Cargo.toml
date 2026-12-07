@@ -1,0 +1,8 @@
+[package]
+name = "qv-nn"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "Dependency-free f32 tensors, GEMM, thread pool, AdamW and checkpoints for quran-voice's own trainer"
+
+[dependencies]

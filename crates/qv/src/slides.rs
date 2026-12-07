@@ -38,11 +38,14 @@ struct Run {
 }
 
 fn track(listener: &Listener, r: &Reference, audio: &[f32], at_sample: usize, page: (u32, u32)) -> Run {
-    let post = listener.run(&listener.fbank(audio));
-    let mut tracker = Tracker::new(Chain::new(r), Options::default());
+    let mut feed = crate::bench_feed::Feed::from_env();
+    let post = feed.posteriors(listener, &listener.fbank(audio));
+    let mut tracker = Tracker::new(Chain::new(r), feed.options(Options::default()));
+    let mut lead = crate::bench_feed::Lead::new(&feed, listener.chunk);
     tracker.set_page(page.0..page.1, true);
-    let shown = post.logp.iter().zip(&post.energy).zip(&post.voice).map(|((lp, e), v)| {
+    let shown = post.logp.iter().zip(&post.energy).zip(&post.voice).enumerate().map(|(f, ((lp, e), v))| {
         tracker.push_frame(lp, *e, *v);
+        lead.after(f, &mut tracker);
         tracker.current()
     }).collect();
     Run { at: at_sample / HOP, shown }

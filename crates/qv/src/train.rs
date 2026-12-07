@@ -205,7 +205,7 @@ pub fn device(name: &str) -> Device {
     Device::enumerate(ty)[0].clone()
 }
 
-fn lr_at(a: &TrainArgs, step: usize, hours: f64) -> f64 {
+pub(crate) fn lr_at(a: &TrainArgs, step: usize, hours: f64) -> f64 {
     if step < a.warmup {
         return a.lr * (step + 1) as f64 / a.warmup as f64;
     }
@@ -334,7 +334,7 @@ pub fn onsets(model: &Model, corpus: &Corpus, norm: &(Vec<f32>, Vec<f32>), devic
 /// Deletions and insertions of a cheapest alignment of `hyp` to `reference`, and whether it deletes
 /// or substitutes the first reference unit (traced from the end; ties take a match or substitution,
 /// then a deletion).
-fn alignment_ops(reference: &[u8], hyp: &[u8]) -> (usize, usize, bool, bool) {
+pub(crate) fn alignment_ops(reference: &[u8], hyp: &[u8]) -> (usize, usize, bool, bool) {
     let (n, m) = (reference.len(), hyp.len());
     let at = |i: usize, j: usize| i * (m + 1) + j;
     let mut d = vec![0usize; (n + 1) * (m + 1)];
@@ -363,8 +363,8 @@ fn alignment_ops(reference: &[u8], hyp: &[u8]) -> (usize, usize, bool, bool) {
     (del, ins, first, sub)
 }
 
-pub fn run(a: TrainArgs) -> Result<()> {
-    std::fs::create_dir_all(&a.run)?;
+/// The training corpus as `a` configures it: augmentation, mixing, pauses, the loss filter.
+pub(crate) fn open_corpus(a: &TrainArgs) -> Result<Corpus> {
     let reference = qv_text::reference::Reference::load(&a.reference)?;
     let mut corpus = Corpus::open(&a.feats, &a.valid_reciters, &reference)?;
     corpus.room_aug = a.room_aug;
@@ -432,6 +432,12 @@ pub fn run(a: TrainArgs) -> Result<()> {
         corpus.train.truncate(n);
         corpus.valid = corpus.train.clone();
     }
+    Ok(corpus)
+}
+
+pub fn run(a: TrainArgs) -> Result<()> {
+    std::fs::create_dir_all(&a.run)?;
+    let corpus = open_corpus(&a)?;
     let hours = |v: &[(usize, usize)]| v.iter().map(|&k| corpus.frames(k)).sum::<usize>() as f64 / 360000.0;
     let mut log = std::fs::OpenOptions::new().create(true).append(true).open(a.run.join("log.txt"))?;
     let mut say = |s: String| {
@@ -665,7 +671,7 @@ fn burn_ctc(ctc: &CTCLoss, lp: Tensor<3>, olens: &[usize], targets: &[Vec<u8>], 
 /// length (falls as spikes move earlier), and how many `Batch::blank` frames heard a unit likelier than
 /// blank, of how many.
 #[allow(clippy::too_many_arguments)]
-fn own_ctc(lp: Tensor<3>, olens: &[usize], batch: &Batch, lambda: f64, window: f64, bonus: f32, pause_w: f32, device: &Device) -> (Tensor<1>, f64, f64, [usize; 2]) {
+pub(crate) fn own_ctc(lp: Tensor<3>, olens: &[usize], batch: &Batch, lambda: f64, window: f64, bonus: f32, pause_w: f32, device: &Device) -> (Tensor<1>, f64, f64, [usize; 2]) {
     use qv_model::ctc::Edges;
     use rayon::prelude::*;
     let [b, t, c] = lp.dims();

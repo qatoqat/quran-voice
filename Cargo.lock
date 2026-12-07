@@ -5164,6 +5164,7 @@ dependencies = [
  "qv-audio",
  "qv-model",
  "qv-motion",
+ "qv-nn",
  "qv-text",
  "qv-track",
  "rayon",
@@ -5232,6 +5233,10 @@ dependencies = [
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "qv-nn"
+version = "0.1.0"
 
 [[package]]
 name = "qv-text"

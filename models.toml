@@ -1,0 +1,761 @@
+# Model registry: every model in the lineage that still exists or is archived.
+# Naming scheme and field meanings: docs/MODELS.md. Trees: python3 scripts/models_tree.py
+# location: repo-relative path (runs/ is local-only, git-ignored), "release:archive-pre-gb" (the
+# pre-G-B archive release), "installed:<dir>" (the listener's data dir) or "scratch" (exists only in a
+# temporary session scratch dir, outside the repo: not under runs/, not archived, may be cleared).
+# personal models trained on the user's voice were deleted 27 Nov 2026
+
+# --- roots -------------------------------------------------------------------------------------
+
+[[model]]
+name = "overfit"
+old_name = "overfit"
+parent = ""
+md5 = "ec724d1d"
+trainer = "burn"
+data = "everyayah (HF), 16 utts"
+recipe = "Sanity overfit: 1.04 M model (d96, 1x2 blocks, dropout 0), no aug, 2000 steps, lr 1e-3"
+date = "2026-11-18"
+status = "abandoned (sanity test)"
+location = "runs/overfit"
+
+[[model]]
+name = "v1"
+old_name = "v1"
+parent = ""
+md5 = "f32e5990"
+trainer = "burn"
+data = "everyayah (HF), 43531 utts / 176 h"
+recipe = "First 10.63 M Conformer-CTC (d192, 3x6); loss stuck ~2.9 (no LayerNorm after the frontend)"
+date = "2026-11-18"
+status = "abandoned (architecture bug; only norm.json reused)"
+location = "runs/v1"
+
+[[model]]
+name = "v2"
+old_name = "v2"
+parent = ""
+md5 = "c5126f7d"
+trainer = "burn"
+data = "everyayah (HF), 43531 utts / 176 h"
+recipe = "v1 + in_norm LayerNorm fix; 6000 steps. Dev PER 20.47%"
+date = "2026-11-18"
+status = "superseded (root of every generic model)"
+location = "runs/v2"
+
+[[model]]
+name = "v2-5000"
+old_name = "v2-5000"
+parent = "v2"
+md5 = "2a984b02"
+trainer = "burn"
+data = "as v2"
+recipe = "No training: v2 step 5000, kept for eval"
+date = "2026-11-18"
+status = "eval snapshot"
+location = "runs/v2-5000"
+
+[[model]]
+name = "v3"
+old_name = "v3"
+parent = "v2"
+md5 = "61a9810e"
+trainer = "burn"
+data = "everyayah (HF) + everyayah.com site x2 + RetaSy x3; 62884 utts / 230 h"
+recipe = "+ site reciters, RetaSy, random gain, concatenated ayahs; lr 4e-4; step 5000. Dev PER 14.29%, Abdal 94.99"
+date = "2026-11-19"
+status = "shipped 19 Nov (default until v5)"
+location = "release:archive-pre-gb"
+local = "deleted 27 Nov 2026 (was runs/v3)"
+
+[[model]]
+name = "v4"
+old_name = "v4"
+parent = "v3"
+md5 = "f33f20b9"
+trainer = "burn"
+data = "v3 data + zaib x2; 75210 utts / 275 h"
+recipe = "lr 3e-4; killed ~12.3k (earlyoom). Dev PER 9.60 but blank-heavy at onsets"
+date = "2026-11-19"
+status = "abandoned (lost to v3)"
+location = "runs/v4"
+copies = ["runs/v4-final"]
+
+[[model]]
+name = "v5h"
+old_name = "v5h"
+parent = "v4"
+md5 = "56c519a2"
+trainer = "burn"
+data = "round-v5 mix"
+recipe = "v5c recipe from v4-final; killed ~975 (Abdal 93.14)"
+date = "2026-11-19"
+status = "abandoned"
+location = "runs/v5h"
+
+# --- round v5 (all from v3) --------------------------------------------------------------------
+
+[[model]]
+name = "v5a"
+old_name = "v5a"
+parent = "v3"
+md5 = "60fc52e1"
+trainer = "burn"
+data = "round-v5 mix"
+recipe = "Unbounded CTC delay penalty 0.02; mixed chunks; lr 1.5e-4; collapsed, killed ~1325"
+date = "2026-11-19"
+status = "abandoned"
+location = "runs/v5a"
+
+[[model]]
+name = "v5b"
+old_name = "v5b"
+parent = "v3"
+md5 = "5f2d2e0e"
+trainer = "burn"
+data = "round-v5 mix"
+recipe = "Delay penalty 0.005; 1800 steps (Abdal 95.50)"
+date = "2026-11-19"
+status = "abandoned"
+location = "runs/v5b"
+
+[[model]]
+name = "v5c"
+old_name = "v5c"
+parent = "v3"
+md5 = "f0842faf"
+trainer = "burn"
+data = "round-v5 mix"
+recipe = "Plain-CTC control, mixed chunks, 1800 steps (Abdal 95.77)"
+date = "2026-11-19"
+status = "abandoned (control)"
+location = "runs/v5c"
+
+[[model]]
+name = "v5c-avg"
+old_name = "v5c-avg"
+parent = "v5c"
+md5 = "cd451e63"
+trainer = "burn"
+data = "as v5c"
+recipe = "Mean of v5c ckpts 1200-1800"
+date = "2026-11-19"
+status = "abandoned"
+location = "runs/v5-tools/v5c-avg"
+
+[[model]]
+name = "v5d"
+old_name = "v5d"
+parent = "v3"
+md5 = "9520ce67"
+trainer = "burn"
+data = "round-v5 mix"
+recipe = "Bounded delay penalty 0.05, window 3 (Abdal 94.98)"
+date = "2026-11-19"
+status = "abandoned"
+location = "runs/v5d"
+
+[[model]]
+name = "v5e"
+old_name = "v5e"
+parent = "v3"
+md5 = "dfb8674a"
+trainer = "burn"
+data = "round-v5 mix"
+recipe = "Non-blank bonus 0.7; killed ~1025 (Abdal 89.35)"
+date = "2026-11-19"
+status = "abandoned"
+location = "runs/v5e"
+
+[[model]]
+name = "v5i"
+old_name = "v5i"
+parent = "v3"
+md5 = "d086770d"
+trainer = "burn"
+data = "round-v5 mix"
+recipe = "Chunk 8/8 + non-blank bonus 0.15; killed ~800"
+date = "2026-11-19"
+status = "abandoned"
+location = "runs/v5i"
+
+[[model]]
+name = "v5j"
+old_name = "v5j"
+parent = "v3"
+md5 = "28ff0f4b"
+trainer = "burn"
+data = "round-v5 mix"
+recipe = "v5f recipe, 5000 steps, lr 2e-4"
+date = "2026-11-19"
+status = "abandoned"
+location = "runs/v5j"
+
+[[model]]
+name = "v5j-avg"
+old_name = "v5j-avg"
+parent = "v5j"
+md5 = "732e86e4"
+trainer = "burn"
+data = "as v5j"
+recipe = "Mean of v5j ckpts 3000-5000"
+date = "2026-11-19"
+status = "abandoned"
+location = "runs/v5-tools/v5j-avg"
+
+[[model]]
+name = "v5k"
+old_name = "v5k"
+parent = "v3"
+md5 = "9e91364d"
+trainer = "burn"
+data = "round-v5 mix, zaib doubled"
+recipe = "v5f recipe with zaib doubled"
+date = "2026-11-19"
+status = "abandoned"
+location = "runs/v5k"
+
+[[model]]
+name = "v5k-avg"
+old_name = "v5k-avg"
+parent = "v5k"
+md5 = "fcd3b658"
+trainer = "burn"
+data = "as v5k"
+recipe = "Mean of v5k ckpts 1500-3000"
+date = "2026-11-19"
+status = "abandoned"
+location = "runs/v5-tools/v5k-avg"
+
+[[model]]
+name = "v5l"
+old_name = "v5l"
+parent = "v3"
+md5 = "6e7d3908"
+trainer = "burn"
+data = "round-v5 mix without zaib"
+recipe = "v5f recipe without zaib"
+date = "2026-11-19"
+status = "abandoned"
+location = "runs/v5l"
+
+[[model]]
+name = "v5l-avg"
+old_name = "v5l-avg"
+parent = "v5l"
+md5 = "a38974cc"
+trainer = "burn"
+data = "as v5l"
+recipe = "Mean of v5l ckpts 1500-3000"
+date = "2026-11-19"
+status = "abandoned"
+location = "runs/v5-tools/v5l-avg"
+
+[[model]]
+name = "v5f"
+old_name = "v5f"
+parent = "v3"
+md5 = "0128f080"
+trainer = "burn"
+data = "everyayah (HF) + site + RetaSy (all) + zaib"
+recipe = "Plain CTC, stream-only chunk 8 / left 8; 3000 steps; lr 1.5e-4"
+date = "2026-11-19"
+status = "round-v5 champion run (its average is v5)"
+location = "runs/v5f"
+
+[[model]]
+name = "v5"
+old_name = "v5 (= v5f-avg)"
+parent = "v5f"
+md5 = "31101269"
+trainer = "burn"
+data = "as v5f"
+recipe = "Mean of v5f ckpts 1500-3000. Dev PER 14.29 -> 11.64, Abdal 94.99 -> 96.11"
+date = "2026-11-19"
+status = "shipped 19 Nov; install-listener fallback; guard baseline"
+location = "release:archive-pre-gb"
+local = "runs/v5"
+
+# --- round v6 / v7 (from v5) -------------------------------------------------------------------
+
+[[model]]
+name = "v6a"
+old_name = "v6a"
+parent = "v5"
+md5 = "a744ebe1"
+trainer = "burn"
+data = "PRO + Tarteel tlog x2 (loss <= 7.0)"
+recipe = "room-aug 0.5; level-match; chunk 8/8; 1200 steps; lr 2e-4"
+date = "2026-11-19"
+status = "abandoned (its tlog scores filter v6b/c)"
+location = "runs/v6a"
+
+[[model]]
+name = "v6b"
+old_name = "v6b"
+parent = "v5"
+md5 = "6d752d60"
+trainer = "burn"
+data = "PRO + tlog x3 (loss <= 4.5 under v6a)"
+recipe = "room-aug; 4000 steps; lr 3e-4"
+date = "2026-11-19"
+status = "abandoned"
+location = "runs/v6b"
+
+[[model]]
+name = "v6b-avg"
+old_name = "v6b-avg"
+parent = "v6b"
+md5 = "a9c42779"
+trainer = "burn"
+data = "as v6b"
+recipe = "Mean of v6b ckpts 2500-4000"
+date = "2026-11-19"
+status = "abandoned"
+location = "runs/v6-tools/v6b-avg"
+
+[[model]]
+name = "v6c"
+old_name = "v6c"
+parent = "v5"
+md5 = "1479749e"
+trainer = "burn"
+data = "as v6b"
+recipe = "v6b without room-aug; killed ~1550"
+date = "2026-11-19"
+status = "abandoned"
+location = "runs/v6c"
+
+[[model]]
+name = "v6d"
+old_name = "v6d"
+parent = "v5"
+md5 = "5ba89ee4"
+trainer = "burn"
+data = "PRO + tlog x3, strict filter (loss <= 2.5, pace 0.10-0.35 s/unit)"
+recipe = "room-aug; 2500 steps; lr 3e-4"
+date = "2026-11-19"
+status = "abandoned (best v6)"
+location = "runs/v6d"
+
+[[model]]
+name = "v6d-avg"
+old_name = "v6d-avg"
+parent = "v6d"
+md5 = "dcd84284"
+trainer = "burn"
+data = "as v6d"
+recipe = "Mean of v6d ckpts 1500-2500 (Abdal 95.84, tlog-dev PER 60.27)"
+date = "2026-11-19"
+status = "abandoned (best pre-v8 side branch)"
+location = "release:archive-pre-gb"
+local = "deleted 27 Nov 2026 (was runs/v6-tools/v6d-avg)"
+
+[[model]]
+name = "v7a"
+old_name = "v7a"
+parent = "v5"
+md5 = "140217ba"
+trainer = "burn"
+data = "PRO + tlog x3, v6d's strict filter; 85211 utts / 290 h"
+recipe = "room-aug 0.5; lr 6e-4, warmup 500, chunk 8/8"
+date = "2026-11-19"
+status = "abandoned at its step-3000 gate (tlog-dev 63.7%)"
+location = "runs/v7a"
+
+# --- round v8 ----------------------------------------------------------------------------------
+
+[[model]]
+name = "v8a"
+old_name = "v8a"
+parent = "v5"
+md5 = "e6033fc3"
+trainer = "burn"
+data = "PRO + tlog (4 shards) x3, pace/loss <= 4.5; 92657 utts / 309 h"
+recipe = "room-aug 0.5, noise-snr 0-30, mumble 0.15, tempo 0.7-1.4; lr 6e-4, warmup 500"
+date = "2026-11-20"
+status = "stopped at its step-3000 gate (tlog-dev 63.3%)"
+location = "runs/v8a"
+
+[[model]]
+name = "v8a-avg"
+old_name = "v8a-avg (= runs/v8b/init.bpk)"
+parent = "v8a"
+md5 = "4012af6f"
+trainer = "burn"
+data = "as v8a"
+recipe = "Mean of v8a ckpts 1000/2000/3000 (tlog-dev PER 62.53, head 23.8)"
+date = "2026-11-20"
+status = "base of v8b/v8c/v8d (never installed)"
+location = "release:archive-pre-gb"
+local = "deleted 27 Nov 2026 (was runs/v8b/init.bpk)"
+
+[[model]]
+name = "v8b"
+old_name = "v8b"
+parent = "v8a-avg"
+md5 = "e7e1ebaa"
+trainer = "burn"
+data = "PRO + 27 tlog shards x2 + feats-tlog; 264625 utts / 767 h"
+recipe = "pace filter only; lr 3e-4, 3 h clock anneal, 9081 steps; v8a's augs"
+date = "2026-11-20"
+status = "not adopted (best tlog PER 56.4, worse pointing)"
+location = "runs/v8b"
+
+[[model]]
+name = "v8b-avg"
+old_name = "v8b-avg"
+parent = "v8b"
+md5 = "97278fe1"
+trainer = "burn"
+data = "as v8b"
+recipe = "Mean of v8b ckpts 8000/9000/9081"
+date = "2026-11-20"
+status = "not adopted; blend input of a25/a50/a75"
+location = "runs/v8b/avg"
+
+[[model]]
+name = "a25"
+old_name = "a25 (blend)"
+parent = "v5"
+md5 = "d742caad"
+trainer = "burn"
+data = "none (weight blend)"
+recipe = "No training: 75% v5 + 25% v8b-avg (Abdal 96.34)"
+date = "2026-11-20"
+status = "installed briefly 20 Nov, reverted"
+location = "release:archive-pre-gb"
+local = "installed:model.a25"
+
+[[model]]
+name = "a50"
+old_name = "a50 (blend)"
+parent = "v5"
+md5 = "45ae7dd5"
+trainer = "burn"
+data = "none (weight blend)"
+recipe = "No training: 50% v5 + 50% v8b-avg (Abdal 95.85)"
+date = "2026-11-20"
+status = "abandoned (dev only)"
+location = "scratch"
+
+[[model]]
+name = "a75"
+old_name = "a75 (blend)"
+parent = "v5"
+md5 = "3dda54b6"
+trainer = "burn"
+data = "none (weight blend)"
+recipe = "No training: 25% v5 + 75% v8b-avg"
+date = "2026-11-20"
+status = "abandoned (dev only)"
+location = "scratch"
+
+[[model]]
+name = "v8c"
+old_name = "v8c"
+parent = "v8a-avg"
+md5 = "5e3094c7"
+trainer = "burn"
+data = "as v8b"
+recipe = "v8b recipe + context 0.4,2,6, concat 0.15, gap 20-160, edge-pause 0.5,100, free-edges tlog; 8152 steps"
+date = "2026-11-20"
+status = "abandoned (pause creep 31/14)"
+location = "runs/v8c"
+
+[[model]]
+name = "v8c-avg"
+old_name = "v8c-avg"
+parent = "v8c"
+md5 = "ea52fb5e"
+trainer = "burn"
+data = "as v8b"
+recipe = "Mean of v8c ckpts 7000/8000/8152 (Abdal 96.67)"
+date = "2026-11-20"
+status = "not adopted"
+location = "release:archive-pre-gb"
+local = "deleted 27 Nov 2026 (was runs/v8c/avg)"
+
+[[model]]
+name = "v8d"
+old_name = "v8d"
+parent = "v8a-avg"
+md5 = "feff1369"
+trainer = "burn"
+data = "as v8b"
+recipe = "v8c without --free-edges tlog; 9010 steps"
+date = "2026-11-21"
+status = "base, superseded (pause creep 2/0)"
+location = "runs/v8d"
+
+[[model]]
+name = "v8d-avg"
+old_name = "v8d-avg"
+parent = "v8d"
+md5 = "2eff759b"
+trainer = "burn"
+data = "as v8b"
+recipe = "Mean of v8d ckpts 8000/9000/9010 (Abdal 96.29)"
+date = "2026-11-21"
+status = "base; parent of run D"
+location = "release:archive-pre-gb"
+local = "deleted 27 Nov 2026 (was runs/v8d/avg)"
+
+# --- GPU runs (D on Colab, E onwards on Kaggle) ------------------------------------------------
+
+[[model]]
+name = "d"
+old_name = "d (run D)"
+parent = "v8d-avg"
+md5 = "b128a60a"
+trainer = "burn"
+data = "pros x2 + ~35 tlog shards (443 h)"
+recipe = "Colab T4: stream-only c8/l8, room-aug, noise, mumble, tempo 0.7-2.0, context/concat/gap/edge-pause, pace filter, lr 3e-4; cut at step 2000"
+date = "2026-11-21"
+status = "interrupted; ckpts feed davg"
+location = "runs/d"
+
+[[model]]
+name = "davg"
+old_name = "davg"
+parent = "d"
+md5 = "11fa63f7"
+trainer = "burn"
+data = "as d"
+recipe = "Mean of run D ckpts 1000/1500/2000 (dev PER 62.43)"
+date = "2026-11-21"
+status = "generic base 21 Nov; parent of run E"
+location = "release:archive-pre-gb"
+local = "scratch" # copy still in the session scratch dir; the archive is the kept copy
+
+[[model]]
+name = "e"
+old_name = "run E (kaggle-e)"
+parent = "davg"
+md5 = "895f986e"
+trainer = "burn"
+data = "16 pro shards + 73 tlog shards at 1:2; 168740 utts / 476 h"
+recipe = "Kaggle T4, seed 5, 3600 steps, lr 3e-4; mic-noise 0.5,5,20, vtlp-inband, tempo 0.8-2.0 keep 0.3. Mean ckpts 2700-3600 (dev PER 60.84)"
+date = "2026-11-21"
+status = "generic base from 21 Nov; parent of run F"
+location = "release:archive-pre-gb"
+local = "runs/kaggle-e/runs/e/avg"
+copies = ["runs/run-e-avg"]
+
+[[model]]
+name = "f"
+old_name = "run F (kaggle-f)"
+parent = "e"
+md5 = "c86731cd"
+trainer = "burn"
+data = "as e"
+recipe = "Seed 6, 3000 steps, lr 1.5e-4; chunks 4,8 / lefts 8,16; gap-long, edge-pause 0.5,300, breath 0.5, pause-blank 1.0,4. Mean ckpts 2100-3000 (dev PER 60.58)"
+date = "2026-11-22"
+status = "not adopted; parent of ga, gb"
+location = "release:archive-pre-gb"
+local = "runs/kaggle-f/runs/f/avg"
+
+[[model]]
+name = "ga"
+old_name = "G-A"
+parent = "f"
+md5 = "a6fe4b58"
+trainer = "burn"
+data = "as e"
+recipe = "Seed 7, lr 1e-4, 3000 steps, chunks 4,4,8. Mean ckpts 2100-3000"
+date = "2026-11-22"
+status = "not adopted"
+location = "runs/kaggle-g/runs/g-a/avg"
+
+[[model]]
+name = "gb"
+old_name = "G-B"
+parent = "f"
+md5 = "6ae59202"
+trainer = "burn"
+data = "as e"
+recipe = "Seed 8, lr 1e-4, 3000 steps, chunks 4,8, mic noise 0.5,10,20. Mean ckpts 2100-3000; model.qvw (d1928754) is the qv-nn conversion"
+date = "2026-11-22"
+status = "CHAMPION generic; public release v0.1.0"
+location = "runs/kaggle-g/runs/g-b/avg"
+
+[[model]]
+name = "gb/b2"
+old_name = "installed models/g-b"
+parent = "gb"
+md5 = "acf680a1"
+trainer = "burn"
+data = "as gb"
+recipe = "No training: blank offset +2.0 baked into the weights"
+date = "2026-11-22"
+status = "installed / released; the active listener model since 27 Nov"
+location = "installed:models/g-b"
+copies = ["installed:model"]
+
+[[model]]
+name = "ha"
+old_name = "H-A"
+parent = "gb"
+md5 = "e88505f5"
+trainer = "burn"
+data = "as e"
+recipe = "Seed 9, lr 7e-5, 3000 steps, chunks 4,8, no mic noise"
+date = "2026-11-22"
+status = "alternate"
+location = "runs/kaggle-h/runs/h-a/avg"
+
+[[model]]
+name = "ha/b2"
+old_name = "installed models/h-a"
+parent = "ha"
+md5 = "254366f0"
+trainer = "burn"
+data = "as ha"
+recipe = "No training: blank offset +2.0 baked"
+date = "2026-11-22"
+status = "installed alternate"
+location = "installed:models/h-a"
+
+[[model]]
+name = "hb"
+old_name = "H-B"
+parent = "gb"
+md5 = "37caeaf5"
+trainer = "burn"
+data = "as e"
+recipe = "Seed 10, lr 7e-5, 3000 steps, G-B recipe with chunks 4,4,8"
+date = "2026-11-22"
+status = "alternate"
+location = "runs/kaggle-h/runs/h-b/avg"
+
+[[model]]
+name = "hb/b2"
+old_name = "installed models/h-b"
+parent = "hb"
+md5 = "a8834279"
+trainer = "burn"
+data = "as hb"
+recipe = "No training: blank offset +2.0 baked"
+date = "2026-11-22"
+status = "installed alternate"
+location = "installed:models/h-b"
+
+# --- frame-sync fine-tunes of gb (27 Nov) ------------------------------------------------------
+
+[[model]]
+name = "gb/fsync"
+old_name = "X6"
+parent = "gb"
+md5 = "3b063169"
+trainer = "qv-nn"
+data = "X6 corpus (S/x6/data.txt): 180461 utts / 570.8 h from feats-c/pro, data/feats (34 HF shards), feats-zaib (32 readers, including the three data/dev2 readers Adel_Kalbani, Bandar_Baleela and Idris_Abkar), feats-site, feats-c/tlog and feats-tlog; not gb's data (476 h)"
+recipe = "Std-only qv-nn trainer on this CPU: frame-sync banded fine-tune, R in {0,1,2}, 3000 steps, lr 1e-4. Mean ckpts 2250-3000"
+date = "2026-11-27"
+status = "latency champion (r0 p50, r1 p90); fails the P-gate; not shipped"
+location = "scratch"
+
+[[model]]
+name = "gb/fsync+kd"
+old_name = "X7"
+parent = "gb"
+md5 = "394e63d5"
+trainer = "qv-nn"
+data = "X6 corpus (S/x6/data.txt): 180461 utts / 570.8 h from feats-c/pro, data/feats (34 HF shards), feats-zaib (32 readers, including the three data/dev2 readers Adel_Kalbani, Bandar_Baleela and Idris_Abkar), feats-site, feats-c/tlog and feats-tlog; not gb's data (476 h)"
+recipe = "gb/fsync recipe + knowledge distillation from gb (0.5, lag 2). Mean ckpts 2250-3000"
+date = "2026-11-27"
+status = "deletion champion (r1); live banded folder models/x7r1 at :r1 (30 Nov)"
+location = "installed:models/x7r1"
+
+[[model]]
+name = "gb/fsync@t4"
+old_name = "a1"
+parent = "gb"
+md5 = "298f6095"
+trainer = "qv-gpu"
+data = "X6 shard list (qv-gpu scripts/kaggle/x6-shards.txt) prepared on Kaggle (kout/prep2,prep3 data.txt: 199-201 h from feats-c/pro, feats, feats-c/tlog, feats-tlog, feats-zaib, feats-site), feats-zaib including the three data/dev2 readers; not gb's data"
+recipe = "gb/fsync recipe on the CUDA trainer, Kaggle T4, 3000 steps. Mean ckpts 2250-3000"
+date = "2026-11-27"
+status = "kept; matches gb/fsync; not shipped"
+location = "scratch"
+
+[[model]]
+name = "gb/fsync@t4-12k"
+old_name = "a2"
+parent = "gb"
+md5 = "1d71d409"
+trainer = "qv-gpu"
+data = "X6 shard list (qv-gpu scripts/kaggle/x6-shards.txt) prepared on Kaggle (kout/prep2,prep3 data.txt: 199-201 h from feats-c/pro, feats, feats-c/tlog, feats-tlog, feats-zaib, feats-site), feats-zaib including the three data/dev2 readers; not gb's data, noise bank 60"
+recipe = "gb/fsync@t4 recipe, 12000 steps, noise bank 60. Mean ckpts 11250-12000"
+date = "2026-11-27"
+status = "kept; worst wrong/min"
+location = "scratch"
+
+# --- other -------------------------------------------------------------------------------------
+
+[[model]]
+name = "u3"
+old_name = "u3"
+parent = "v5"
+md5 = "a323e169"
+trainer = "burn"
+data = "RetaSy-good (304 utts)"
+recipe = "150 steps; final step kept"
+date = "2026-11-19"
+status = "abandoned; local only, not for release"
+location = "runs/u3"
+
+# --- runtime configurations (same weights, different decoding) ---------------------------------
+
+[[runtime]]
+name = "gb:c8"
+old_name = "A1"
+weights = "gb"
+means = "chunk-8 block decoding with the fixed gate (the reference)"
+
+[[runtime]]
+name = "gb:c4"
+old_name = "A2"
+weights = "gb"
+means = "chunk-4 block decoding"
+
+[[runtime]]
+name = "gb:s4r3"
+old_name = "S4R3"
+weights = "gb"
+means = "sliding-end proxy over chunk-4 grids at lookahead 3"
+
+[[runtime]]
+name = "gb:h4"
+old_name = "H4"
+weights = "gb"
+means = "hybrid: s4r3 for 12 frames after a pause, c8 block otherwise"
+
+[[runtime]]
+name = "gb/fsync:r0"
+old_name = "X6R0"
+weights = "gb/fsync"
+means = "frame-sync, band R = 0"
+
+[[runtime]]
+name = "gb/fsync:r1"
+old_name = "X6R1"
+weights = "gb/fsync"
+means = "frame-sync, band R = 1"
+
+[[runtime]]
+name = "gb/fsync+kd:r1"
+old_name = "X7R1"
+weights = "gb/fsync+kd"
+means = "frame-sync, band R = 1"
+
+[[runtime]]
+name = "gb/fsync@t4:r0"
+old_name = "a1R0"
+weights = "gb/fsync@t4"
+means = "frame-sync, band R = 0"
+
+[[runtime]]
+name = "gb/fsync@t4-12k:r1"
+old_name = "a2R1"
+weights = "gb/fsync@t4-12k"
+means = "frame-sync, band R = 1"

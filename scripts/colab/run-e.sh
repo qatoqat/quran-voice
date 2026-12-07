@@ -34,11 +34,13 @@ RATE=1.5   # the fast dev set: the dev clips at this tempo
 # The bundled .cargo/config.toml builds for the build machine's CPU (target-cpu=native), which can be newer than the T4's.
 export RUSTFLAGS="-C target-cpu=x86-64-v3"
 export HF_AUTH=${HF_TOKEN:+Authorization: Bearer $HF_TOKEN}
+# 29 Nov 2026: --context/--concat/--gap/--gap-long dropped (they spliced a second clip into an item: a cut previous ayah,
+# joins under 1 s, two tlog users); the run this script made used them (models.toml has its recipe).
 FLAGS="--seed $SEED --valid-reciters tlogdev,khaalid_abdullaah_al-qahtaanee,muhammad_jibreel --max-unit-loss 4.5
   --lr 3e-4 --warmup 300 --steps $STEPS --max-frames 32000 --eval-every 300 --keep-ckpts --onset-items 1000
   --stream-only --chunks 8 --lefts 8 --level-match --room-aug 0.5 --noise-snr 0,30 --mumble 0.15 --vtlp-inband
-  --mic-noise 0.5,5,20 --tempo 0.8,2.0 --tempo-keep 0.3 --tempo-keep-words 5 --context 0.4,2,6 --concat 0.15
-  --gap 20,160 --edge-pause 0.5,100"
+  --mic-noise 0.5,5,20 --tempo 0.8,2.0 --tempo-keep 0.3 --tempo-keep-words 5
+  --edge-pause 0.5,100"
 [ -d "$UP" ] || { echo "no $UP: mount Google Drive and upload the folder scripts/colab/bundle.sh makes"; exit 1; }
 LOG=$CACHE/stage-e.txt   # runs/e/stage.txt once runs/e is known to be this run's
 mkdir -p "$CACHE" "$TMP"

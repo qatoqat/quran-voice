@@ -4,8 +4,8 @@
 # is Rust too (crates/qv-ext, in engine/ext); extension/content.js only loads it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-# Defaults to the personal model (adapted to the user's voice) when there is one, else v5.
-RUN=${RUN:-$([ -f runs/personal/model.bpk ] && echo runs/personal || echo runs/v5)}
+# RUN defaults to v5 (no personal model: user voice data is never used).
+RUN=${RUN:-runs/v5}
 out=extension/engine
 mkdir -p $out/qv $out/ext $out/tilawa/models/spliced-clean/1-int8 $out/tilawa/reference $out/ort
 

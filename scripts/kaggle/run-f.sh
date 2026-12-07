@@ -31,11 +31,13 @@ STEPS=3000; SEED=6
 RATE=1.5   # the fast dev set: the dev clips at this tempo
 export RUSTFLAGS="-C target-cpu=x86-64-v3"   # part of the binary's key, as on Colab
 export HF_AUTH=${HF_TOKEN:+Authorization: Bearer $HF_TOKEN}
+# 29 Nov 2026: --context/--concat/--gap/--gap-long dropped (they spliced a second clip into an item: a cut previous ayah,
+# joins under 1 s, two tlog users); the run this script made used them (models.toml has its recipe).
 FLAGS="--seed $SEED --valid-reciters tlogdev,khaalid_abdullaah_al-qahtaanee,muhammad_jibreel --max-unit-loss 4.5
   --lr 1.5e-4 --warmup 200 --steps $STEPS --max-frames 32000 --eval-every 300 --keep-ckpts --onset-items 1000
   --stream-only --chunks 4,8 --lefts 8,16 --level-match --room-aug 0.5 --noise-snr 0,30 --mumble 0.15 --vtlp-inband
-  --mic-noise 0.5,5,20 --tempo 0.8,2.0 --tempo-keep 0.3 --tempo-keep-words 5 --context 0.4,2,6 --concat 0.15
-  --gap 20,160 --gap-long 0.3,160,400,0.1,400,800 --edge-pause 0.5,300 --breath 0.5 --pause-blank 1.0,4"
+  --mic-noise 0.5,5,20 --tempo 0.8,2.0 --tempo-keep 0.3 --tempo-keep-words 5
+  --edge-pause 0.5,300 --breath 0.5 --pause-blank 1.0,4"
 [ ! -e "$OUT/step" ] || { echo "$OUT already holds a run at step $(cat "$OUT/step"): this script starts one, it does not resume"; exit 1; }
 mkdir -p "$OUT" "$TMP/dl" "$TMP/thin" "$TMP/feats-pro" "$TMP/feats-tlog" "$TMP/feats-dev" "$TMP/feats-fast" "$TMP/init"
 exec 3>&1 > >(tee -a "$OUT/stdout.txt") 2>&1   # fd 3: the kernel's log alone

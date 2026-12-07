@@ -134,7 +134,7 @@ impl Listener {
         self.step(&feats[4 * start * N_MELS..(4 * start + n) * N_MELS], st)
     }
 
-    fn step(&self, window: &[f32], st: &mut FastStream) -> Vec<[f32; CLASSES]> {
+    pub(crate) fn step(&self, window: &[f32], st: &mut FastStream) -> Vec<[f32; CLASSES]> {
         rows(&st.step(&self.fast, &self.normalized(window), window.len() / N_MELS))
     }
 

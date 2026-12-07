@@ -1,4 +1,5 @@
-use crate::infer::{CLASSES, Listener, frame_energy, frame_voice};
+use crate::banded::Engine;
+use crate::infer::{CLASSES, frame_energy, frame_voice};
 use crate::mic::{self, Chunk, Device, Lag, News, Stall, Status};
 use anyhow::Result;
 use qv_audio::fbank::{Fbank, N_MELS};
@@ -25,7 +26,7 @@ type Clients = Arc<Mutex<Hub>>;
 
 /// CTC spikes trail the sound they mark by about this much (s): the display lead adds it to the
 /// measured latency, as the browser engine does.
-const SPIKE_DELAY: f32 = 0.08;
+pub(crate) const SPIKE_DELAY: f32 = 0.08;
 /// How long a page may take over its WebSocket handshake.
 const HANDSHAKE: Duration = Duration::from_secs(2);
 /// What the decode loop keeps of the session (`Recent`), in 40 ms frames: the last 3 min behind the newest frame
@@ -54,6 +55,8 @@ fn serve(port: u16, clients: Clients) -> Result<()> {
             let clients = clients.clone();
             std::thread::spawn(move || {
                 let _ = stream.set_read_timeout(Some(HANDSHAKE));
+                // Each pointer message out at once: Nagle would hold one sent within ~40 ms of the last until it is acked.
+                let _ = stream.set_nodelay(true);
                 if let Ok(mut ws) = tungstenite::accept(stream) {
                     let _ = ws.get_ref().set_nonblocking(true);
                     let mut hub = clients.lock().unwrap();
@@ -210,13 +213,13 @@ struct Memory {
 }
 
 impl Memory {
-    /// None when nothing is measured that could be kept (QV_X_CAL, QV_X_TEMPO off).
-    fn open(path: &Path, run_dir: &Path, tracker: &Tracker) -> Option<Memory> {
+    /// None when nothing is measured that could be kept (QV_X_CAL, QV_X_TEMPO off). `keys`: the model's files.
+    fn open(path: &Path, keys: &[PathBuf], tracker: &Tracker) -> Option<Memory> {
         if tracker.calibration() == (0.0, 0.0) && tracker.tempo().is_none() {
             return None;
         }
-        // FNV-1a of the model file: a new or retrained model starts afresh.
-        let bytes = std::fs::read(run_dir.join("model.bpk")).ok()?;
+        // FNV-1a of the model files: a new or retrained model starts afresh.
+        let bytes = keys.iter().map(std::fs::read).collect::<std::io::Result<Vec<_>>>().ok()?.concat();
         let model = format!("{:016x}", bytes.iter().fold(0xcbf29ce484222325u64, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x100000001b3)));
         let json = std::fs::read(path).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).filter(|v| v.is_object()).unwrap_or_else(|| serde_json::json!({}));
         Some(Memory { path: path.to_path_buf(), model, json, key: None, locked_frames: 0, saved_at: 0.0 })
@@ -319,10 +322,13 @@ impl Recent {
     }
 }
 
-/// `--save`: the session's audio as a 16 kHz WAV, written every 5 s. Each write appends the samples since the last and
-/// writes the header again, the bytes `feedback::wav16` makes of all the audio so far; the listener used to keep every
-/// sample of the session for it and rewrite the whole WAV every 5 s.
+/// `--save`: the session's audio as a 16 kHz WAV, written every [`SAVE_EVERY`] samples. Each write appends the samples
+/// since the last and writes the header again, the bytes `feedback::wav16` makes of all the audio so far. quran-eg
+/// stops the listener with SIGKILL, so whatever came after the last write is lost: at most 0.5 s (it was 5 s).
 struct Recording(std::fs::File);
+
+/// How often `--save` writes: 0.5 s of 16 kHz samples.
+const SAVE_EVERY: usize = 8000;
 
 impl Recording {
     fn create(path: &Path) -> Result<Self> {
@@ -365,18 +371,34 @@ fn tempo_from(v: &serde_json::Value) -> Option<timing::Saved> {
     })
 }
 
+/// Whether the model step over output frames `done..done + step` can run with `rows` filterbank rows: it reads rows
+/// `4·done..4·(done + step) + 3`, exactly what `out_frames(rows) >= done + step` says. (Until 26 Nov the gate asked for
+/// `out_frames(rows) > done + step`, one frame more, and every step ran 40 ms late.)
+pub(crate) fn step_ready(rows: usize, done: usize, step: usize) -> bool {
+    4 * (done + step) + 3 <= rows
+}
+
+/// The end (exclusive, in samples heard) of the audio the step that made frames up to `done` read: its last row's
+/// window, which is the sample that let `step_ready` pass.
+pub(crate) fn last_sample(done: usize) -> usize {
+    (4 * done + 2) * 160 + 400
+}
+
 /// Live pointer: microphone (or a file played in real time) → model → tracker → WebSocket. `cue`: the file waits for a
-/// client's start; `state`: the file `Memory` keeps between sessions; `chunk`: the model's step
-/// (`Listener::set_chunk`), else QV_CHUNK's or 8.
+/// client's start; `state`: the file `Memory` keeps between sessions; `chunk`: a chunked model's step
+/// (`Listener::set_chunk`), else QV_CHUNK's or 8; a banded run (`crate::banded`) has no step: it goes frame by frame.
 #[allow(clippy::too_many_arguments)]
 pub fn run(run_dir: &Path, reference: &Path, port: u16, file: Option<&Path>, experimental: bool, fast: bool, cue: bool, save: Option<&Path>, state: &Path, chunk: Option<usize>) -> Result<()> {
-    let mut listener = Listener::load(run_dir, None)?;
-    if let Some(c) = chunk {
-        listener.set_chunk(c)?;
+    let mut engine = Engine::load(run_dir, chunk)?;
+    if let Some(r) = engine.lookahead() {
+        println!("banded model {}: frame by frame, lookahead R={r}", run_dir.display());
     }
+    let keys = engine.keys(run_dir);
     let r = Reference::load(reference)?;
     let mut tracker = Tracker::new(Chain::new(&r), Options { lead_secs: 0.2, ..Options::default() });
-    let mut memory = Memory::open(state, run_dir, &tracker);
+    let mut memory = Memory::open(state, &keys, &tracker);
+    // After `Memory::open`: a fixed offset has nothing to keep, so `--state` is read and written as without it.
+    crate::banded::set_blank(&mut tracker, engine.blank());
     let clients: Clients = Arc::new(Mutex::new(Hub { clients: Vec::new(), status: Status::default() }));
     let (news, heard) = mpsc::channel::<News>();
     let device = Arc::new(Mutex::new(None));
@@ -425,7 +447,6 @@ pub fn run(run_dir: &Path, reference: &Path, port: u16, file: Option<&Path>, exp
     // Frames whose voice level has gone out (or would have), the plan's seq last sent, whether a client asked for the
     // voice level, and whether the state file was opened once plans were asked for (they learn the reader's tempo).
     let (mut voice_sent, mut sender, mut want_voice, mut reopened) = (0usize, Sender::default(), false, false);
-    let mut stream = qv_model::FastStream::new(listener.left);
     let mut done = 0usize;
     // Arrival time of each audio chunk, for measuring end-to-end latency.
     let mut arrivals: Vec<(usize, std::time::Instant)> = Vec::new();
@@ -462,7 +483,7 @@ pub fn run(run_dir: &Path, reference: &Path, port: u16, file: Option<&Path>, exp
         }
         recent.samples.extend(chunk.samples);
         let heard = recent.heard();
-        if let Some(path) = save.filter(|_| heard - saved >= 5 * 16000) {
+        if let Some(path) = save.filter(|_| heard - saved >= SAVE_EVERY) {
             let r = match recording.as_mut() {
                 Some(r) => r,
                 None => recording.insert(Recording::create(path)?),
@@ -492,25 +513,22 @@ pub fn run(run_dir: &Path, reference: &Path, port: u16, file: Option<&Path>, exp
             }
             voice_sent = voiced;
             // Running level match over the last 10 s (the streaming form of Listener::match_level).
-            let shift = running.shift(&new, listener.speech_level, tracker.hearing());
+            let shift = running.shift(&new, engine.speech_level(), tracker.hearing());
             new.iter_mut().for_each(|v| *v += shift);
             recent.feats.extend(new);
         }
         if memory.is_none() && !reopened && tracker.tempo().is_some() {
             reopened = true;
-            memory = Memory::open(state, run_dir, &tracker);
+            memory = Memory::open(state, &keys, &tracker);
         }
         if let Some(m) = memory.as_mut().filter(|m| m.key.is_none())
             && let Some(d) = device.lock().unwrap().clone()
         {
             m.start(&mut tracker, &d);
         }
-        let total_out = qv_model::out_frames(recent.rows());
-        let step = listener.chunk;
         // The window moves after these blocks.
         let base = recent.base;
-        while total_out > done + step && 4 * done + 4 * step + 3 <= recent.rows() {
-            let rows = listener.stream_block(&recent.feats, done - base, &mut stream);
+        while let Some(rows) = engine.next(&recent.feats, base, done) {
             let mut last = None;
             let mut findings = None;
             let mut tariq_msg = None;
@@ -577,14 +595,13 @@ pub fn run(run_dir: &Path, reference: &Path, port: u16, file: Option<&Path>, exp
                     _ => {}
                 }
             }
-            done += step;
+            done += rows.len();
             // Latency of the newest frame: from its last audio sample arriving to now (with --fast,
             // the audio that arrived after it, which a real-time feed would have waited for). The
             // display lead is that plus the device's capture latency and the CTC spike delay, so the
             // highlight sits on what is being recited now, not on what was recited when the block
             // closed.
-            let last_sample = ((done - 1) * 4 + 7) * 160;
-            if let Some(&(n, at)) = arrivals.iter().find(|(n, _)| *n >= last_sample) {
+            if let Some(&(n, at)) = arrivals.iter().find(|(n, _)| *n >= engine.needed(done)) {
                 let waited = if fast { (heard - n) as f32 / 16000.0 } else { at.elapsed().as_secs_f32() };
                 latency += (waited - latency) * 0.2;
                 tracker.set_lead(latency + capture.as_ref().map_or(0.0, Lag::secs) + SPIKE_DELAY);
@@ -617,7 +634,23 @@ pub fn run(run_dir: &Path, reference: &Path, port: u16, file: Option<&Path>, exp
 
 #[cfg(test)]
 mod tests {
-    use super::{CLASSES, Gate, KEEP, N_MELS, Recent, Recording, SLACK, parse_start, parse_want};
+    use super::{CLASSES, Gate, KEEP, N_MELS, Recent, Recording, SLACK, last_sample, parse_start, parse_want, step_ready};
+    use qv_audio::fbank::Fbank;
+
+    #[test]
+    fn a_step_runs_once_its_rows_exist_and_not_a_frame_later() {
+        for step in [4, 8] {
+            for done in (0..400).step_by(step) {
+                for rows in 0..1700 {
+                    assert_eq!(step_ready(rows, done, step), qv_model::out_frames(rows) >= done + step);
+                    let old = qv_model::out_frames(rows) > done + step && 4 * done + 4 * step + 3 <= rows;
+                    assert_eq!(old, step_ready(rows, done + 1, step), "the old gate waited one frame more");
+                }
+                let end = last_sample(done + step);
+                assert!(step_ready(Fbank::num_frames(end), done, step) && !step_ready(Fbank::num_frames(end - 1), done, step));
+            }
+        }
+    }
 
     #[test]
     fn a_client_asks_for_plans_or_the_voice_level() {

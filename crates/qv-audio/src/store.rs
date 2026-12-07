@@ -70,6 +70,13 @@ impl Shard {
         Ok(Self { index, map })
     }
 
+    /// Drops the shard's pages from the process's resident set; they are read from the file again on
+    /// next use. Bounds the memory of a long run that reads many shards.
+    pub fn release(&self) {
+        // SAFETY: the map is read-only and file-backed, so a dropped page reads back the same bytes.
+        let _ = unsafe { self.map.unchecked_advise(memmap2::UncheckedAdvice::DontNeed) };
+    }
+
     pub fn feats(&self, u: &Utt) -> &[f16] {
         let all: &[f16] = bytemuck::cast_slice(&self.map);
         let s = u.offset as usize * N_MELS;

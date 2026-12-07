@@ -254,8 +254,9 @@ fn score(truth: &Truth, shown: &Shown) -> Score {
 /// reader's ayah, 5 before and 10 after); returns its frames, the follower's display and the
 /// QV_DRIFT_TRACE lines. With plans the display follows them and the voice level (`qv_motion::Params::from_env`), as
 /// a client of `qv listen` gets them; without, exactly as before. `block`: the listener's step (frames).
-fn follow(ch: &Chain, r: &Reference, post: &Posteriors, truth: &Truth, block: usize) -> (Shown, Shown, String) {
-    let mut tracker = Tracker::new(Chain::new(r), Options::default());
+fn follow(ch: &Chain, r: &Reference, post: &Posteriors, truth: &Truth, block: usize, feed: &crate::bench_feed::Feed) -> (Shown, Shown, String) {
+    let mut tracker = Tracker::new(Chain::new(r), feed.options(Options::default()));
+    let (mut lead, mut queue) = (crate::bench_feed::Lead::new(feed, block), std::collections::VecDeque::new());
     let mut follower = Follower::default();
     let plans = tracker.plans();
     let params = if plans { Params::from_env() } else { Params::default() };
@@ -275,6 +276,7 @@ fn follow(ch: &Chain, r: &Reference, post: &Posteriors, truth: &Truth, block: us
         if let Some(p) = tracker.push_frame(lp, *e, post.voice[f]) {
             msg = Some(p);
         }
+        lead.after(f, &mut tracker);
         let cur = tracker.current().filter(|p| p.loc.0 > 0 && p.state != State::Searching);
         // QV_DRIFT_TRACE=1: the tracker's evidence through each masked stretch (and 1 s around it).
         if std::env::var_os("QV_DRIFT_TRACE").is_some() && f % 3 == 0 && truth.masks.iter().any(|&(a, b)| t > a - 1.0 && t < b + 1.0) {
@@ -302,10 +304,21 @@ fn follow(ch: &Chain, r: &Reference, post: &Posteriors, truth: &Truth, block: us
             let last = ch.verse_first_word.get(v + 1).map_or(ch.words() as u32, |&w| w) - 1;
             last as f32 + 0.95
         };
-        // Messages go out once per block (320 ms, 160 ms at QV_CHUNK=4), as the engine sends them.
-        if f % block == block - 1 {
-            match sender.block(msg.take(), tracker.plan()) {
-                Some(Out::Pointer(p, plan)) => {
+        // Messages go out once per block (320 ms, 160 ms at QV_CHUNK=4), as the engine sends them, or as
+        // `bench_feed` says; each reaches the display when its frame is released.
+        if feed.emits(f, block)
+            && let Some(out) = sender.block(msg.take(), tracker.plan())
+        {
+            queue.push_back((feed.due(f, block), t, out));
+        }
+        while queue.front().is_some_and(|q| q.0 <= f) {
+            let (due, tm, out) = queue.pop_front().unwrap();
+            // Of the pointers reaching the display at one instant only the last is seen.
+            if matches!(out, Out::Pointer(..)) && queue.iter().take_while(|q| q.0 == due).any(|q| matches!(q.2, Out::Pointer(..))) {
+                continue;
+            }
+            match out {
+                Out::Pointer(p, plan) => {
                     let reading = match p.state {
                         State::Locked => Some(Reading::Locked),
                         State::Tentative => Some(Reading::Tentative),
@@ -316,11 +329,11 @@ fn follow(ch: &Chain, r: &Reference, post: &Posteriors, truth: &Truth, block: us
                     match reading.filter(|_| p.loc.0 > 0) {
                         Some(rd) => {
                             match plan.filter(|_| params.plan && rd == Reading::Locked) {
-                                Some(pl) => follower.update_plan(&crate::hold::motion_plan(&pl), rd, p.confidence, p.speed, t, f64::from(t), &params),
+                                Some(pl) => follower.update_plan(&crate::hold::motion_plan(&pl), rd, p.confidence, p.speed, tm, f64::from(t), &params),
                                 None => {
                                     let letters = ch.word_letters(p.word);
                                     let frac = if letters > 0 { ((f32::from(p.letter) + 0.5) / f32::from(letters)).min(0.95) } else { 0.5 };
-                                    follower.update(p.word as f32 + frac, rd, p.confidence, p.speed, t, f64::from(t), &params)
+                                    follower.update(p.word as f32 + frac, rd, p.confidence, p.speed, tm, f64::from(t), &params)
                                 }
                             };
                             follower.set_end(Some(end(p.word)));
@@ -332,13 +345,12 @@ fn follow(ch: &Chain, r: &Reference, post: &Posteriors, truth: &Truth, block: us
                         }
                     }
                 }
-                Some(Out::Replan(pl)) => {
+                Out::Replan(pl) => {
                     if let Some((rd, conf, speed)) = shown.filter(|_| params.plan) {
-                        follower.update_plan(&crate::hold::motion_plan(&pl), rd, conf, speed, t, f64::from(t), &params);
+                        follower.update_plan(&crate::hold::motion_plan(&pl), rd, conf, speed, tm, f64::from(t), &params);
                         follower.set_end(Some(end(pl.ev.0)));
                     }
                 }
-                None => {}
             }
         }
         displayed.push(follower.tick(f64::from(t), FRAME_SECS, &params).map(|(x, _)| x.max(0.0) as u32));
@@ -425,8 +437,9 @@ pub fn run(a: DriftArgs) -> Result<()> {
         .par_iter()
         .map(|&(fi, sc)| {
             let Some((audio, truth)) = build(sc, |s, ay| clips.get(&(fi, s, ay))) else { return Ok(None) };
-            let post = listener.run(&listener.fbank(&audio));
-            let (tracked, displayed, trace) = follow(&ch, &r, &post, &truth, listener.chunk);
+            let mut feed = crate::bench_feed::Feed::from_env();
+            let post = feed.posteriors(&listener, &listener.fbank(&audio));
+            let (tracked, displayed, trace) = follow(&ch, &r, &post, &truth, listener.chunk, &feed);
             let mut scored = vec![("tracker", score(&truth, &tracked)), ("display", score(&truth, &displayed))];
             if let Some(d) = &a.dump {
                 std::fs::create_dir_all(d)?;

@@ -16,22 +16,22 @@ const AYAHS: u16 = 4;
 /// Readings start every `STRIDE` ayahs; overlapping readings use other users' clips.
 const STRIDE: u16 = 2;
 /// Clip lengths that are plausibly one whole ayah.
-const MIN_SECS: f32 = 1.5;
-const MAX_SECS: f32 = 20.0;
+pub(crate) const MIN_SECS: f32 = 1.5;
+pub(crate) const MAX_SECS: f32 = 20.0;
 /// Speech level every clip is scaled to, so the reading does not jump in level between users.
-const RMS: f32 = 0.05;
+pub(crate) const RMS: f32 = 0.05;
 
 /// Held-out tlog shards in data/tlog, whose files the training scripts skip. Models are ranked on
 /// `test` and tuned on `dev`, so tuning cannot flatter the ranking. Dev includes 00068: the first
 /// amateur bench and run C's validation shard, which earlier choices were made on.
-#[derive(Clone, Copy, clap::ValueEnum)]
-enum Set {
+#[derive(Clone, Copy, PartialEq, Debug, clap::ValueEnum)]
+pub(crate) enum Set {
     Test,
     Dev,
 }
 
 impl Set {
-    fn shards(self) -> Vec<PathBuf> {
+    pub(crate) fn shards(self) -> Vec<PathBuf> {
         let n: &[u16] = match self {
             Set::Test => &[21, 41, 61, 72],
             Set::Dev => &[50, 68],
@@ -106,7 +106,7 @@ pub fn run(a: AmateurArgs) -> Result<()> {
 
 /// The clip without its leading and trailing silence (users start recording before reciting), so
 /// the truth starts when the ayah does: 20 ms frames within 30 dB of the loud frames, plus 100 ms.
-fn trim(x: &[f32]) -> &[f32] {
+pub(crate) fn trim(x: &[f32]) -> &[f32] {
     const N: usize = 320;
     let e: Vec<f32> = x.chunks(N).map(|c| c.iter().map(|v| v * v).sum::<f32>() / c.len() as f32).collect();
     let mut sorted = e.clone();
@@ -118,13 +118,13 @@ fn trim(x: &[f32]) -> &[f32] {
 }
 
 /// (surah, ayah) from a tlog clip name `<surah>_<ayah>_<id>.flac`.
-fn clip_key(name: &str) -> Option<(u16, u16)> {
+pub(crate) fn clip_key(name: &str) -> Option<(u16, u16)> {
     let mut it = name.split('_');
     Some((it.next()?.parse().ok()?, it.next()?.parse().ok()?))
 }
 
 /// FNV-1a: the same 64-bit hash in every build, so fingerprints from two binaries compare.
-fn fnv(bytes: impl IntoIterator<Item = u8>) -> u64 {
+pub(crate) fn fnv(bytes: impl IntoIterator<Item = u8>) -> u64 {
     bytes.into_iter().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
 }
 
@@ -135,20 +135,20 @@ fn fingerprint(b: &Built) -> u64 {
     fnv(b.audio.iter().map(|v| v.to_bits()).chain(truth).flat_map(u32::to_le_bytes))
 }
 
-fn batches(parquet: &Path, cols: &[&str]) -> Result<impl Iterator<Item = Result<RecordBatch, arrow_schema::ArrowError>>> {
+pub(crate) fn batches(parquet: &Path, cols: &[&str]) -> Result<impl Iterator<Item = Result<RecordBatch, arrow_schema::ArrowError>>> {
     let b = ParquetRecordBatchReaderBuilder::try_new(std::fs::File::open(parquet).with_context(|| parquet.display().to_string())?)?;
     let mask = ProjectionMask::columns(b.parquet_schema(), cols.iter().copied());
     Ok(b.with_projection(mask).with_batch_size(256).build()?)
 }
 
-fn audio_field<'a, T: 'static>(batch: &'a RecordBatch, field: &str) -> &'a T {
+pub(crate) fn audio_field<'a, T: 'static>(batch: &'a RecordBatch, field: &str) -> &'a T {
     let audio = batch.column_by_name("audio").unwrap().as_any().downcast_ref::<StructArray>().unwrap();
     audio.column_by_name(field).unwrap().as_any().downcast_ref::<T>().unwrap()
 }
 
 /// A reading with its ayah run, speaker draw and the clips it strings together.
-struct Reading {
-    built: Built,
+pub(crate) struct Reading {
+    pub(crate) built: Built,
     run: String,
     draw: usize,
     clips: Vec<String>,
@@ -164,7 +164,7 @@ struct Reading {
 /// recording in 00068 is filed under 31), so audio filed under more than one ayah of the shard is a
 /// clip of none, and a recording filed twice under its ayah is one clip. Audio can also recur in another
 /// shard under another ayah, which one shard cannot show (DESIGN §31).
-fn readings(parquet: &Path, count: usize, single: bool, draws: usize) -> Result<Vec<Reading>> {
+pub(crate) fn readings(parquet: &Path, count: usize, single: bool, draws: usize) -> Result<Vec<Reading>> {
     let shard = parquet.file_stem().unwrap_or(parquet.as_os_str()).to_string_lossy().into_owned();
     // Pass 1: names, durations and a hash of every recording.
     let (mut names, mut secs, mut hashes) = (Vec::new(), Vec::new(), Vec::new());

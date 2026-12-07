@@ -1,21 +1,83 @@
 mod amateur;
+mod amateur2;
+mod amateur2_pool;
 mod average;
+mod banded;
 mod bench;
+mod bench_feed;
+mod bench_per;
+mod bench_per_pro;
 mod slides;
 mod checkcmd;
 mod clipeval;
 mod data;
+mod dev_align;
 mod enroll;
 mod drift;
 mod errbench;
+mod export;
+mod export_step;
 mod eval;
 mod feedback;
 mod follow;
 mod hold;
 mod infer;
 mod inspect;
+mod jumps_gen;
+mod jumps_pick;
+mod jumps2_edges;
+mod jumps2_gen;
+mod latency;
+mod latency_amateur;
+mod latency_arms;
+mod latency_boot;
+mod latency_cause;
+mod latency_cause_run;
+mod latency_cont;
+mod latency_filter;
+mod latency_filter_ctc;
+mod latency_filter_events;
+mod latency_filter_report;
+mod latency_filter_run;
+mod latency_filter_stats;
+mod latency_gate;
+mod latency_hybrid;
+mod latency_items;
+mod latency_jump_metrics;
+mod latency_jump_score;
+mod latency_jumps;
+mod latency_long;
+mod latency_matrix;
+mod latency_metrics;
+mod latency_mhyp;
+mod latency_mreport;
+mod latency_msrc;
+mod latency_mtrace;
+mod latency_onset;
+mod latency_oracle;
+mod latency_pd;
+mod latency_phase;
+mod latency_phase_metrics;
+mod latency_phase_score;
+mod latency_phase_tl;
+mod latency_prec;
+mod latency_replay;
+mod latency_sets2;
+mod latency_stats;
+mod latency_truth;
+mod latency_verify;
+mod latency_x2;
 mod listen;
 mod mic;
+mod nn_data;
+mod nn_eval;
+mod nn_post;
+mod nn_stream;
+mod nn_train;
+mod per_align;
+mod per_muaalem;
+mod per_pro_report;
+mod per_pro_sets;
 mod prep;
 mod replaylog;
 mod survey;
@@ -111,6 +173,7 @@ enum Cmd {
         state: PathBuf,
         /// The model's step in 40 ms frames: 8 (320 ms, the default) or 4 (160 ms, for models trained on both, as run F
         /// is); the left context stays 2.56 s. QV_CHUNK says it here when this is left out, and for every other command.
+        /// A banded run (model.qvw + banded.json) goes frame by frame at its lookahead and refuses it.
         #[arg(long)]
         chunk: Option<usize>,
     },
@@ -301,6 +364,24 @@ enum Cmd {
     /// Where the pointer is through held sounds, short letters, word ends and stops (DESIGN §34): the tracker, its
     /// messages, today's follower and the tajweed-timed plan against an aligned truth and a frozen class table.
     BenchHold(hold::HoldArgs),
+    /// Dev PER and first units deleted after a pause from the chunked steps and the sliding-end proxy at each lookahead.
+    BenchPer(bench_per::PerArgs),
+    /// PER of correct professional recitation by held-out readers: per-ayah files and whole long-form recordings,
+    /// per arm (the listener's steps, frame-sync models, the wide offline oracle), sub/del/ins, bootstrap intervals.
+    BenchPerPro(bench_per_pro::ProArgs),
+    /// End-to-end latency on public recordings (acoustic onset → posteriors out, Locked, message) through `qv listen`'s
+    /// live arithmetic, with the sliding-end lookahead proxy and precision on the long public sets.
+    BenchLatency(latency::LatencyArgs),
+    /// The latency matrix's jumps set: whole EveryAyah ayahs of the bench reciters, >= 1 s of silence at every join,
+    /// one ayah-level jump or none (docs/latency/jumps.md).
+    JumpsGen(jumps_gen::JumpsGenArgs),
+    /// The jumps2 set (docs/latency/evalx.md): jumps-gen's readings split by reader, dev from the bench readers and
+    /// test from held-out ones, unclean readers refused, files fetched only with --fetch.
+    Jumps2Gen(jumps2_gen::Jumps2GenArgs),
+    /// amateur2's clip pool (docs/latency/evalx.md): every candidate clip of a held-out tlog set judged once, whole.
+    Amateur2Pool(amateur2_pool::Amateur2PoolArgs),
+    /// Word stamps for data/dev2 files whose own are empty (Bandar Baleela's), by forced alignment (dev truth only).
+    Dev2Align(dev_align::Dev2AlignArgs),
     /// A saved session's messages (`qv listen`'s log) through today's follower and the display follower (DESIGN §35):
     /// forward excursions, flips and moves back a minute.
     ReplayLog(replaylog::ReplayLogArgs),
@@ -308,6 +389,20 @@ enum Cmd {
     Train(train::TrainArgs),
     /// Average checkpoints' weights into one model.
     Average(average::AverageArgs),
+    /// Convert a run's .bpk to qv-nn's .qvw (and write reference posteriors of public recordings).
+    ExportWeights(export::ExportArgs),
+    /// Write a public training batch and Burn's training step on it, for qv-nn's step to match.
+    ExportStep(export_step::StepArgs),
+    /// qv-nn's frame-synchronous fine-tune on the X6 data (docs/latency/plan.md).
+    NnTrain(nn_train::NnTrainArgs),
+    /// Posteriors of a banded qv-nn model at lookahead R on the onset set, for bench-latency --post-dir.
+    NnPost(nn_post::NnPostArgs),
+    /// A banded qv-nn model streamed frame by frame on one thread: its model CPU per s of audio.
+    NnStream(nn_stream::NnStreamArgs),
+    /// The mean of qv-nn checkpoints (weights only).
+    NnAverage(nn_eval::NnAverageArgs),
+    /// A qv-nn model's loss on fixed unaugmented batches at each lookahead.
+    NnLoss(nn_eval::NnLossArgs),
 }
 
 /// All word records from api.quran.com (public, no credentials), chapter by chapter.
@@ -340,7 +435,13 @@ fn api_reference() -> Result<qv_text::reference::Reference> {
 }
 
 fn main() -> Result<()> {
-    match Cli::parse().cmd {
+    let cli = Cli::parse();
+    if matches!(cli.cmd, Cmd::Listen { .. }) && std::env::var_os("PIPEWIRE_LATENCY").is_none() {
+        // A 2.7 ms PipeWire quantum while listening (mic.rs small_buffer): 26.7 -> 6.7 ms of capture latency.
+        // SAFETY: still single-threaded; nothing has read the environment concurrently.
+        unsafe { std::env::set_var("PIPEWIRE_LATENCY", "128/48000") };
+    }
+    match cli.cmd {
         Cmd::Ref { snapshot, out, show, from_api } => {
             let r = if from_api { api_reference()? } else { qv_text::reference::Reference::from_content_sync(&snapshot)? };
             r.save(&out)?;
@@ -358,10 +459,24 @@ fn main() -> Result<()> {
         Cmd::Inspect { path } => inspect::run(&path)?,
         Cmd::Train(a) => train::run(a)?,
         Cmd::Average(a) => average::run(a)?,
+        Cmd::ExportWeights(a) => export::run(a)?,
+        Cmd::ExportStep(a) => export_step::run(a)?,
+        Cmd::NnTrain(a) => nn_train::run(a)?,
+        Cmd::NnPost(a) => nn_post::run(a)?,
+        Cmd::NnStream(a) => nn_stream::run(a)?,
+        Cmd::NnAverage(a) => nn_eval::average(a)?,
+        Cmd::NnLoss(a) => nn_eval::loss(a)?,
         Cmd::Enroll(a) => enroll::run(a)?,
         Cmd::BenchDrift(a) => drift::run(a)?,
         Cmd::BenchHold(a) => hold::run(a)?,
+        Cmd::BenchPer(a) => bench_per::run(a)?,
+        Cmd::BenchPerPro(a) => bench_per_pro::run(a)?,
         Cmd::ReplayLog(a) => replaylog::run(a)?,
+        Cmd::BenchLatency(a) => latency::run(a)?,
+        Cmd::JumpsGen(a) => jumps_gen::run(a)?,
+        Cmd::Jumps2Gen(a) => jumps2_gen::run(a)?,
+        Cmd::Amateur2Pool(a) => amateur2_pool::pool(a)?,
+        Cmd::Dev2Align(a) => dev_align::run(a)?,
         Cmd::PrepDir { dir, reciter, out, reference } => {
             let r = qv_text::reference::Reference::load(&reference)?;
             let n = prep::ayah_dir(&dir, &reciter, &out, &r, 40.0)?;

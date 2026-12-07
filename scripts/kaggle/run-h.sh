@@ -49,11 +49,13 @@ HARD=$(( T0 + 41400 ))   # 11.5 h: no trainer or scoring runs past it
 export RUSTFLAGS="-C target-cpu=x86-64-v3"   # part of the binary's key, as on Colab
 export HF_AUTH=${HF_TOKEN:+Authorization: Bearer $HF_TOKEN}
 # Run F's flags with run H's rate, warmup and left contexts; the seed, chunks and mic noise are the arm's.
+# 29 Nov 2026: --context/--concat/--gap/--gap-long dropped (they spliced a second clip into an item: a cut previous ayah,
+# joins under 1 s, two tlog users); the run this script made used them (models.toml has its recipe).
 SHARED="--valid-reciters tlogdev,khaalid_abdullaah_al-qahtaanee,muhammad_jibreel --max-unit-loss 4.5
   --lr 7e-5 --warmup 100 --steps $STEPS --max-frames 32000 --eval-every 300 --keep-ckpts --onset-items 1000
   --stream-only --lefts 8,16 --level-match --room-aug 0.5 --noise-snr 0,30 --mumble 0.15 --vtlp-inband
-  --tempo 0.8,2.0 --tempo-keep 0.3 --tempo-keep-words 5 --context 0.4,2,6 --concat 0.15
-  --gap 20,160 --gap-long 0.3,160,400,0.1,400,800 --edge-pause 0.5,300 --breath 0.5 --pause-blank 1.0,4"
+  --tempo 0.8,2.0 --tempo-keep 0.3 --tempo-keep-words 5
+  --edge-pause 0.5,300 --breath 0.5 --pause-blank 1.0,4"
 A_FLAGS="--seed 9 --chunks 4,8 --mic-noise 0,10,20 $SHARED"
 B_FLAGS="--seed 10 --chunks 4,4,8 --mic-noise 0.5,10,20 $SHARED"
 for a in h-a h-b; do
