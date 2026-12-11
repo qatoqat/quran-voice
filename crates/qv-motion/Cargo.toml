@@ -1,0 +1,12 @@
+[package]
+name = "qv-motion"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "How the voice pointer moves between the tracker's updates, and its range and motion settings."
+
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

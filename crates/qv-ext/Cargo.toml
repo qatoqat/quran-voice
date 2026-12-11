@@ -1,0 +1,28 @@
+[package]
+name = "qv-ext"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "The quran.com content script in Rust: pointer, accuracy range, Listen bar, settings."
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+qv-motion.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4.80"
+js-sys = "0.3.107"
+web-sys = { version = "0.3.107", features = [
+  "AudioBuffer", "AudioContext", "AudioContextOptions", "AudioDestinationNode", "AudioNode", "AudioProcessingEvent",
+  "BaseAudioContext", "Blob", "CanvasRenderingContext2d", "HtmlCanvasElement", "TextMetrics", "BlobPropertyBag", "CssStyleDeclaration", "Document", "DomRect", "DomTokenList",
+  "Element", "Event", "EventTarget", "HtmlAnchorElement", "HtmlAudioElement", "HtmlButtonElement", "HtmlElement",
+  "HtmlInputElement", "HtmlMediaElement", "HtmlOptionElement", "HtmlSelectElement", "IntersectionObserver",
+  "IntersectionObserverEntry", "KeyboardEvent", "MediaDevices", "MediaStream", "MediaStreamAudioSourceNode",
+  "MediaStreamConstraints", "MediaStreamTrack", "MouseEvent", "MutationObserver", "MutationObserverInit", "Navigator",
+  "Node", "NodeFilter", "NodeList", "Performance", "Range", "ScriptProcessorNode", "ScrollBehavior",
+  "ScrollIntoViewOptions", "ScrollLogicalPosition", "Text", "TreeWalker", "Url", "Window", "console",
+  "MessageEvent", "WebSocket", "WorkerGlobalScope",
+] }

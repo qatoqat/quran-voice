@@ -1,0 +1,15 @@
+[package]
+name = "qv-gpu-train"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "qv nn-train without Burn: the X6 data through qv-data, qv-nn's or qv-nn-gpu's trainer, prep and the loader benchmark, for Kaggle"
+
+[dependencies]
+anyhow.workspace = true
+qv-data = { path = "../qv-data", features = ["parquet"] }
+qv-nn = { path = "../qv-nn" }
+qv-nn-gpu = { path = "../qv-nn-gpu" }
+qv-audio.workspace = true
+qv-text.workspace = true
+serde_json.workspace = true

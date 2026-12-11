@@ -1,0 +1,20 @@
+[package]
+name = "qv-audio"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bytemuck = "1.25.2"
+half = { version = "2.7.1", features = ["bytemuck"] }
+memmap2 = "0.9.12"
+rustfft = "6.4.1"
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+symphonia = { version = "0.6.1", features = ["mp3", "wav", "flac", "ogg", "vorbis", "pcm"] }
+nnnoiseless = { version = "0.5.2", default-features = false, optional = true }
+sonora = { version = "0.3.0", optional = true }
+
+[features]
+# Noise reduction ahead of the front end, on trial (QV_X_DENOISE): see src/denoise.rs.
+denoise = ["dep:nnnoiseless", "dep:sonora"]

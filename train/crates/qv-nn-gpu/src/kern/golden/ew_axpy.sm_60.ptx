@@ -1,0 +1,40 @@
+.visible .entry ew_axpy(
+	.param .u32 ew_axpy_param_0,
+	.param .u64 ew_axpy_param_1,
+	.param .u64 ew_axpy_param_2,
+	.param .f32 ew_axpy_param_3
+)
+.maxntid 256, 1, 1
+{
+	.reg .pred %p<1>;
+	.reg .b32 %r<7>;
+	.reg .b64 %rd<8>;
+	.reg .f32 %f<4>;
+	ld.param.u32 %r0, [ew_axpy_param_0];
+	ld.param.u64 %rd0, [ew_axpy_param_1];
+	cvta.to.global.u64 %rd1, %rd0;
+	ld.param.u64 %rd2, [ew_axpy_param_2];
+	cvta.to.global.u64 %rd3, %rd2;
+	ld.param.f32 %f0, [ew_axpy_param_3];
+	mov.u32 %r1, %tid.x;
+	mov.u32 %r2, %ntid.x;
+	mov.u32 %r3, %ctaid.x;
+	mov.u32 %r4, %nctaid.x;
+	mad.lo.u32 %r5, %r3, %r2, %r1;
+	mul.lo.u32 %r6, %r2, %r4;
+$L0:
+	setp.ge.u32 %p0, %r5, %r0;
+	@%p0 bra $L1;
+	mul.wide.u32 %rd4, %r5, 4;
+	add.u64 %rd5, %rd1, %rd4;
+	ld.global.f32 %f1, [%rd5];
+	mul.wide.u32 %rd6, %r5, 4;
+	add.u64 %rd7, %rd3, %rd6;
+	ld.global.f32 %f2, [%rd7];
+	fma.rn.f32 %f3, %f0, %f1, %f2;
+	st.global.f32 [%rd7], %f3;
+	add.u32 %r5, %r5, %r6;
+	bra $L0;
+$L1:
+	ret;
+}

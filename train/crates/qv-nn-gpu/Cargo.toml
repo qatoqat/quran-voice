@@ -1,0 +1,9 @@
+[package]
+name = "qv-nn-gpu"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "Std-only CUDA training path for qv-nn: driver API via dlopen, PTX built from Rust, GEMM and elementwise kernels, and a PTX interpreter for local tests"
+
+[dependencies]
+qv-nn = { path = "../qv-nn" }

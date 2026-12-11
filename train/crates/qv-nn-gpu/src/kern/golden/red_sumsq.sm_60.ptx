@@ -1,0 +1,98 @@
+.shared .align 16 .b8 red_sumsq_smem[2048];
+.visible .entry red_sumsq(
+	.param .u64 red_sumsq_param_0,
+	.param .u64 red_sumsq_param_1,
+	.param .u32 red_sumsq_param_2,
+	.param .u32 red_sumsq_param_3
+)
+.maxntid 256, 1, 1
+{
+	.reg .pred %p<10>;
+	.reg .b32 %r<11>;
+	.reg .b64 %rd<8>;
+	.reg .f32 %f<1>;
+	.reg .f64 %fd<19>;
+	ld.param.u64 %rd0, [red_sumsq_param_0];
+	cvta.to.global.u64 %rd1, %rd0;
+	ld.param.u64 %rd2, [red_sumsq_param_1];
+	cvta.to.global.u64 %rd3, %rd2;
+	ld.param.u32 %r0, [red_sumsq_param_2];
+	ld.param.u32 %r1, [red_sumsq_param_3];
+	mov.u32 %r2, %tid.x;
+	mov.u32 %r3, %ctaid.x;
+	mov.u32 %r4, red_sumsq_smem;
+	mul.lo.u32 %r5, %r3, %r1;
+	add.u32 %r6, %r5, %r1;
+	min.u32 %r7, %r6, %r0;
+	add.u32 %r8, %r5, %r2;
+	mov.f64 %fd0, 0d0000000000000000;
+$L0:
+	setp.ge.u32 %p0, %r8, %r7;
+	@%p0 bra $L1;
+	mul.wide.u32 %rd4, %r8, 4;
+	add.u64 %rd5, %rd3, %rd4;
+	ld.global.f32 %f0, [%rd5];
+	cvt.f64.f32 %fd1, %f0;
+	fma.rn.f64 %fd0, %fd1, %fd1, %fd0;
+	add.u32 %r8, %r8, 256;
+	bra $L0;
+$L1:
+	shl.b32 %r9, %r2, 3;
+	add.u32 %r10, %r4, %r9;
+	st.shared.f64 [%r10], %fd0;
+	bar.sync 0;
+	setp.lt.u32 %p1, %r2, 128;
+	@%p1 ld.shared.f64 %fd2, [%r10];
+	@%p1 ld.shared.f64 %fd3, [%r10+1024];
+	@%p1 add.rn.f64 %fd2, %fd2, %fd3;
+	@%p1 st.shared.f64 [%r10], %fd2;
+	bar.sync 0;
+	setp.lt.u32 %p2, %r2, 64;
+	@%p2 ld.shared.f64 %fd4, [%r10];
+	@%p2 ld.shared.f64 %fd5, [%r10+512];
+	@%p2 add.rn.f64 %fd4, %fd4, %fd5;
+	@%p2 st.shared.f64 [%r10], %fd4;
+	bar.sync 0;
+	setp.lt.u32 %p3, %r2, 32;
+	@%p3 ld.shared.f64 %fd6, [%r10];
+	@%p3 ld.shared.f64 %fd7, [%r10+256];
+	@%p3 add.rn.f64 %fd6, %fd6, %fd7;
+	@%p3 st.shared.f64 [%r10], %fd6;
+	bar.sync 0;
+	setp.lt.u32 %p4, %r2, 16;
+	@%p4 ld.shared.f64 %fd8, [%r10];
+	@%p4 ld.shared.f64 %fd9, [%r10+128];
+	@%p4 add.rn.f64 %fd8, %fd8, %fd9;
+	@%p4 st.shared.f64 [%r10], %fd8;
+	bar.sync 0;
+	setp.lt.u32 %p5, %r2, 8;
+	@%p5 ld.shared.f64 %fd10, [%r10];
+	@%p5 ld.shared.f64 %fd11, [%r10+64];
+	@%p5 add.rn.f64 %fd10, %fd10, %fd11;
+	@%p5 st.shared.f64 [%r10], %fd10;
+	bar.sync 0;
+	setp.lt.u32 %p6, %r2, 4;
+	@%p6 ld.shared.f64 %fd12, [%r10];
+	@%p6 ld.shared.f64 %fd13, [%r10+32];
+	@%p6 add.rn.f64 %fd12, %fd12, %fd13;
+	@%p6 st.shared.f64 [%r10], %fd12;
+	bar.sync 0;
+	setp.lt.u32 %p7, %r2, 2;
+	@%p7 ld.shared.f64 %fd14, [%r10];
+	@%p7 ld.shared.f64 %fd15, [%r10+16];
+	@%p7 add.rn.f64 %fd14, %fd14, %fd15;
+	@%p7 st.shared.f64 [%r10], %fd14;
+	bar.sync 0;
+	setp.lt.u32 %p8, %r2, 1;
+	@%p8 ld.shared.f64 %fd16, [%r10];
+	@%p8 ld.shared.f64 %fd17, [%r10+8];
+	@%p8 add.rn.f64 %fd16, %fd16, %fd17;
+	@%p8 st.shared.f64 [%r10], %fd16;
+	bar.sync 0;
+	setp.eq.u32 %p9, %r2, 0;
+	ld.shared.f64 %fd18, [%r4];
+	mul.wide.u32 %rd6, %r3, 8;
+	add.u64 %rd7, %rd1, %rd6;
+	@%p9 st.global.f64 [%rd7], %fd18;
+	ret;
+}

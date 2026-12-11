@@ -1,0 +1,11 @@
+[package]
+name = "qv-track"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+qv-text.workspace = true
+
+[features]
+# Test-only tracker hooks for the latency bench's oracle arms (`oracle`): no listener calls them.
+oracle = []

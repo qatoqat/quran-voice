@@ -1,0 +1,34 @@
+[package]
+name = "qv"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+qv-text.workspace = true
+qv-audio.workspace = true
+qv-model.workspace = true
+burn.workspace = true
+qv-track = { workspace = true, features = ["oracle"] }
+qv-motion.workspace = true
+qv-nn = { path = "../qv-nn" }
+parquet = { version = "60.1.0", default-features = false, features = ["arrow", "snap", "zstd"] }
+arrow-array = "60.1.0"
+arrow-schema = "60.1.0"
+clap = { version = "4.6.8", features = ["derive"] }
+rayon = "1.12.0"
+cpal = { version = "0.18.2", optional = true }
+tungstenite = "0.30.0"
+ureq = "3.5.2"
+
+[features]
+default = ["mic"]
+mic = ["dep:cpal"]
+cuda = ["burn/cuda"]
+vulkan = ["burn/vulkan"]
+# Burn's JIT CPU backend (cubecl-cpu: LLVM, op fusion); `--device cpu`.
+cpu = ["burn/cpu"]
+# Noise reduction ahead of the front end, on trial (QV_X_DENOISE, decoded audio).
+denoise = ["qv-audio/denoise"]

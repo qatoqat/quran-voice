@@ -1,0 +1,20 @@
+[package]
+name = "qv-data"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "quran-voice's training data without Burn: feature shards, the corpus and its augmentation, the X6 list, prep and the reference from the quran.com API"
+
+# qv-audio (fbank, shard store, decoding) and qv-text (reference, units) are the workspace's own;
+# anyhow and serde_json come with them. parquet/arrow-array only for `prep` of parquet shards.
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+qv-audio.workspace = true
+qv-text.workspace = true
+qv-nn = { path = "../qv-nn" }
+parquet = { version = "60.1.0", default-features = false, features = ["arrow", "snap", "zstd"], optional = true }
+arrow-array = { version = "60.1.0", optional = true }
+
+[features]
+parquet = ["dep:parquet", "dep:arrow-array"]

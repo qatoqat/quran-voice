@@ -1,0 +1,240 @@
+feats-qa qa data/train-00001-of-00261.parquet
+feats-qa qa data/train-00004-of-00261.parquet
+feats-qa qa data/train-00007-of-00261.parquet
+feats-qa qa data/train-00010-of-00261.parquet
+feats-qa qa data/train-00013-of-00261.parquet
+feats-qa qa data/train-00016-of-00261.parquet
+feats-qa qa data/train-00019-of-00261.parquet
+feats-qa qa data/train-00022-of-00261.parquet
+feats-qa qa data/train-00025-of-00261.parquet
+feats-qa qa data/train-00028-of-00261.parquet
+feats-qa qa data/train-00031-of-00261.parquet
+feats-qa qa data/train-00034-of-00261.parquet
+feats-qa qa data/train-00037-of-00261.parquet
+feats-qa qa data/train-00040-of-00261.parquet
+feats-qa qa data/train-00043-of-00261.parquet
+feats-qa qa data/train-00046-of-00261.parquet
+feats-qa qa data/train-00049-of-00261.parquet
+feats-qa qa data/train-00052-of-00261.parquet
+feats-qa qa data/train-00055-of-00261.parquet
+feats-qa qa data/train-00058-of-00261.parquet
+feats-qa qa data/train-00061-of-00261.parquet
+feats-qa qa data/train-00064-of-00261.parquet
+feats-qa qa data/train-00067-of-00261.parquet
+feats-qa qa data/train-00070-of-00261.parquet
+feats-qa qa data/train-00073-of-00261.parquet
+feats-qa qa data/train-00076-of-00261.parquet
+feats-qa qa data/train-00079-of-00261.parquet
+feats-qa qa data/train-00082-of-00261.parquet
+feats-qa qa data/train-00085-of-00261.parquet
+feats-qa qa data/train-00088-of-00261.parquet
+feats-qa qa data/train-00091-of-00261.parquet
+feats-qa qa data/train-00094-of-00261.parquet
+feats-qa qa data/train-00097-of-00261.parquet
+feats-qa qa data/train-00100-of-00261.parquet
+feats-qa qa data/train-00103-of-00261.parquet
+feats-qa qa data/train-00106-of-00261.parquet
+feats-qa qa data/train-00109-of-00261.parquet
+feats-qa qa data/train-00112-of-00261.parquet
+feats-qa qa data/train-00115-of-00261.parquet
+feats-qa qa data/train-00118-of-00261.parquet
+feats-qa qa data/train-00121-of-00261.parquet
+feats-qa qa data/train-00124-of-00261.parquet
+feats-qa qa data/train-00127-of-00261.parquet
+feats-qa qa data/train-00130-of-00261.parquet
+feats-qa qa data/train-00133-of-00261.parquet
+feats-qa qa data/train-00136-of-00261.parquet
+feats-qa qa data/train-00139-of-00261.parquet
+feats-qa qa data/train-00142-of-00261.parquet
+feats-qa qa data/train-00145-of-00261.parquet
+feats-qa qa data/train-00148-of-00261.parquet
+feats-qa qa data/train-00151-of-00261.parquet
+feats-qa qa data/train-00154-of-00261.parquet
+feats-qa qa data/train-00157-of-00261.parquet
+feats-qa qa data/train-00160-of-00261.parquet
+feats-qa qa data/train-00163-of-00261.parquet
+feats-qa qa data/train-00166-of-00261.parquet
+feats-qa qa data/train-00169-of-00261.parquet
+feats-qa qa data/train-00172-of-00261.parquet
+feats-qa qa data/train-00175-of-00261.parquet
+feats-qa qa data/train-00178-of-00261.parquet
+feats-qa qa data/train-00181-of-00261.parquet
+feats-qa qa data/train-00184-of-00261.parquet
+feats-qa qa data/train-00187-of-00261.parquet
+feats-qa qa data/train-00190-of-00261.parquet
+feats-qa qa data/train-00193-of-00261.parquet
+feats-qa qa data/train-00196-of-00261.parquet
+feats-qa qa data/train-00199-of-00261.parquet
+feats-qa qa data/train-00202-of-00261.parquet
+feats-qa qa data/train-00205-of-00261.parquet
+feats-qa qa data/train-00208-of-00261.parquet
+feats-qa qa data/train-00211-of-00261.parquet
+feats-qa qa data/train-00214-of-00261.parquet
+feats-qa qa data/train-00217-of-00261.parquet
+feats-qa qa data/train-00220-of-00261.parquet
+feats-qa qa data/train-00223-of-00261.parquet
+feats-qa qa data/train-00226-of-00261.parquet
+feats-qa qa data/train-00229-of-00261.parquet
+feats-qa qa data/train-00232-of-00261.parquet
+feats-qa qa data/train-00235-of-00261.parquet
+feats-qa qa data/train-00238-of-00261.parquet
+feats-qa qa data/train-00241-of-00261.parquet
+feats-qa qa data/train-00244-of-00261.parquet
+feats-qa qa data/train-00247-of-00261.parquet
+feats-qa qa data/train-00250-of-00261.parquet
+feats-qa qa data/train-00253-of-00261.parquet
+feats-qa qa data/train-00256-of-00261.parquet
+feats-qa qa data/train-00259-of-00261.parquet
+feats-zaib zaib Saud_Al_Shuraim__Murattal 160
+feats-zaib zaib Abdullah_Al_Khalaf__Murattal 160
+feats-zaib zaib Abdul_Basit_Abdul_Samad__Mujawwad 160
+feats-zaib zaib Abdul_Basit_Abdul_Samad__Murattal 160
+feats-zaib zaib Abdul_Rahman_Al_Majid__Murattal 160
+feats-zaib zaib Abdul_Rahman_Al_Sudais__Murattal 160
+feats-zaib zaib Abdul_Wali_Al_Arkany__Murattal 160
+feats-zaib zaib Abdul_Munim_Abdul_Mubdi__Murattal 160
+feats-zaib zaib AbdulAzeez_al_Ahmad__Murattal 160
+feats-zaib zaib AbdulBari_ath_Thubaity__Murattal 160
+feats-zaib zaib AbdulKareem_Al_Hazmi__Murattal 160
+feats-zaib zaib AbdulMuhsin_al_Qasim__Murattal 160
+feats-zaib zaib AbdulWadud_Haneef__Murattal 160
+feats-zaib zaib Abdulaziz_Al_Turki__Murattal 160
+feats-zaib zaib Abdulaziz_bin_Saleh_al_Zahrani__Murattal 160
+feats-zaib zaib Abdullah_Al_Buaijan__Murattal 160
+feats-zaib zaib Abdullah_Al_Musa__Murattal 160
+feats-zaib zaib Abdullah_Ali_Jabir__Murattal 160
+feats-zaib zaib Abdullah_Awad_al_Juhani__Murattal 160
+feats-zaib zaib Abdullah_Basfar__Murattal 160
+feats-zaib zaib Abdullah_Hamad_Abu_Sharida__Murattal 160
+feats-zaib zaib Abdullah_Kamel__Murattal 160
+feats-zaib zaib Abdullah_Khayat__Murattal 160
+feats-zaib zaib Abdullah_Matroud__Murattal 160
+feats-zaib zaib Abdulrahman_Al_Zawawi__Murattal 160
+feats-zaib zaib Abdulrahman_al_Shahat__Murattal 160
+feats-zaib zaib Abdur_Razaq_bin_Abtan_al_Dulaimi__Mujawwad 160
+feats-zaib zaib Abu_Bakr_Al_Shatri__Murattal 160
+feats-zaib zaib Ahmad_Alnufais__Murattal 160
+feats-zaib zaib Ahmad_Nauina__Murattal 160
+feats-zaib zaib Ahmed_Abdel_Razeq_Nasr__Murattal 160
+feats-zaib zaib Ahmed_Abdelhamid_Tahoun__Murattal 160
+feats-zaib zaib Ahmed_Al_Maasrawi__Murattal 160
+feats-zaib zaib Ahmed_Al_Shafi_i__Murattal 160
+feats-zaib zaib Ahmed_Amer__Murattal 160
+feats-zaib zaib Ahmed_El_Batal__Murattal 160
+feats-zaib zaib Ahmed_Galal_Al_Shalabi__Murattal 160
+feats-zaib zaib Ahmed_Kaseb__Murattal 160
+feats-zaib zaib Ahmed_Tamim_Al_Maraghi__Murattal 160
+feats-zaib zaib Ahmed_bin_Talib_Hamid__Murattal 160
+feats-zaib zaib Ahmed_ibn_Ali_Al_Ajmy__Murattal 160
+feats-zaib zaib Akram_Al_Alaqmi__Murattal 160
+feats-zaib zaib Al_Shahat_Muhammad_Anwar__Murattal 160
+feats-zaib zaib Alaa_Aql__Murattal 160
+feats-zaib zaib Ali_Abdur_Rahman_al_Huthaify__Murattal 160
+feats-zaib zaib Ali_Hajjaj_Alsouasi__Murattal 160
+feats-zaib zaib Alijon_Qari__Murattal 160
+feats-zaib zaib Alzain_Mohammad_Ahmad__Murattal 160
+feats-zaib zaib Amer_Al_Kazemi__Murattal 160
+feats-zaib zaib Anas_Al_Emadi__Murattal 160
+feats-zaib zaib Antar_Said_Muslim__Murattal 160
+feats-zaib zaib Asim_Abdul_Aleem__Murattal 160
+feats-zaib zaib Aziz_Alili__Murattal 160
+feats-zaib zaib Badr_Al_Turki__Murattal 160
+feats-zaib zaib Elias_Hagari__Murattal 160
+feats-zaib zaib Faisal_Alhajri__Murattal 160
+feats-zaib zaib Faisal_Muhammad__Murattal 160
+feats-zaib zaib Faleh_Al_Hajri__Murattal 160
+feats-zaib zaib Fares_Abbad__Murattal 160
+feats-zaib zaib Farman_Shawani__Murattal 160
+feats-zaib zaib Fatih_Seferagic__Murattal 160
+feats-zaib zaib Hade_Toure__Murattal 160
+feats-zaib zaib Haitham_Al_Jadaani__Murattal 160
+feats-zaib zaib Hamed_Shaker_Najad__Murattal 160
+feats-zaib zaib Hamza_Al_Far__Murattal 160
+feats-zaib zaib Hani_Ar_Rifai__Murattal 160
+feats-zaib zaib Hassan_Al_Wajdi__Murattal 160
+feats-zaib zaib Hassan_Mohamed_Saleh__Murattal 160
+feats-zaib zaib Ibrahim_Al_Dosari__Murattal 160
+feats-zaib zaib Imad_Zuhair_Hafez__Murattal 160
+feats-zaib zaib Islam_Othman__Murattal 160
+feats-zaib zaib Islam_Sobhi__Murattal 160
+feats-zaib zaib Khalid_Al_Jalil__Murattal 160
+feats-zaib zaib Khalifa_Al_Tunaiji__Murattal 160
+feats-zaib zaib Maher_Al_Muaiqly__Murattal 160
+feats-zaib zaib Mahmood_Ali_Al_Bana__Murattal 160
+feats-zaib zaib Mahmoud_Khalil_Al_Husary__Mualim 160
+feats-zaib zaib Mahmoud_Khalil_Al_Husary__Mujawwad 160
+feats-zaib zaib Mahmoud_Khalil_Al_Husary__Murattal 160
+feats-zaib zaib Majed_Al_Zamil__Murattal 160
+feats-zaib zaib Mansour_Al_Salmi__Murattal 160
+feats-zaib zaib Mishari_Rashid_Al_Afasy__Murattal 160
+feats-zaib zaib Mohamed_Al_Tablawi__Murattal 160
+feats-zaib zaib Mohamed_Ayoub__Murattal 160
+feats-zaib zaib Mohamed_Salem_Ould_Zine__Murattal 160
+feats-zaib zaib Mohammad_Ismaeel_Al_Muqaddim__Murattal 160
+feats-zaib zaib Mohammed_Alfaqih__Murattal 160
+feats-zaib zaib Mohammed_Othman_Haj_Ali__Murattal 160
+feats-zaib zaib Mostafa_Ismaeel__Murattal 160
+feats-zaib zaib Muhammad_Abadh__Murattal 160
+feats-zaib zaib Muhammad_Abdul_Kareem__Murattal 160
+feats-zaib zaib Muhammad_Al_Ghazali__Murattal 160
+feats-zaib zaib Muhammad_Al_Muhaisni__Murattal 160
+feats-zaib zaib Muhammad_Hassan__Murattal 160
+feats-zaib zaib Muhammad_Siddiq_Al_Minshawi__Murattal 160
+feats-zaib zaib Muhammad_Sulaiman_Patel__Murattal 160
+feats-zaib zaib Mustafa_Khamis__Murattal 160
+feats-zaib zaib Mustafa_al_Azawi__Murattal 160
+feats-zaib zaib Nasser_Al_Qatami__Murattal 160
+feats-zaib zaib Noreen_Muhammad_Siddiq__Murattal 160
+feats-zaib zaib Obaida_Mowaffaq__Murattal 160
+feats-zaib zaib Osama_Al_Safi__Murattal 160
+feats-zaib zaib Osama_Muhammad_Abu_Zaid__Murattal 160
+feats-zaib zaib Peshawa_Qadir_al_Kurdi__Murattal 160
+feats-zaib zaib Qari_Bilal_Muaz__Murattal 160
+feats-zaib zaib Qari_Khushi_Muhammad_Al_Azhari__Murattal 160
+feats-zaib zaib Raad_Mohammad_Al_Kurdi__Murattal 160
+feats-zaib zaib Rajab_Shaaban_Sharaf__Murattal 160
+feats-zaib zaib Rashid_Ahmed_Al_Arkani__Murattal 160
+feats-zaib zaib Rashid_Bin_Fahd_Al_Hulaiba__Murattal 160
+feats-zaib zaib Rayyan_Al_Muhaisani__Murattal 160
+feats-zaib zaib Razgar_Muhammad_Al_Kurdi__Murattal 160
+feats-zaib zaib Saad_Al_Ghamdi__Murattal 160
+feats-zaib zaib Sadaqat_Ali__Murattal 160
+feats-zaib zaib Sahl_Yasin__Murattal 160
+feats-zaib zaib Salah_Bukhatir__Murattal 160
+feats-zaib zaib Salah_al_Budair__Murattal 160
+feats-zaib zaib Salman_Obaid_Al_Mutairi__Murattal 160
+feats-zaib zaib Shaya_Al_Tamimi__Murattal 160
+feats-zaib zaib Tawfeeq_bin_Saeed_As_Sawaaigh__Murattal 160
+feats-zaib zaib Yasser_Al_Dosari__Murattal 160
+feats-zaib zaib Youssef_Al_Aidarous__Murattal 160
+feats-c/tlog tlog data/clean-00000.parquet
+feats-c/tlog tlog data/clean-00003.parquet
+feats-c/tlog tlog data/clean-00006.parquet
+feats-c/tlog tlog data/clean-00008.parquet
+feats-c/tlog tlog data/clean-00011.parquet
+feats-c/tlog tlog data/clean-00014.parquet
+feats-c/tlog tlog data/clean-00017.parquet
+feats-c/tlog tlog data/clean-00020.parquet
+feats-c/tlog tlog data/clean-00023.parquet
+feats-c/tlog tlog data/clean-00025.parquet
+feats-c/tlog tlog data/clean-00028.parquet
+feats-c/tlog tlog data/clean-00031.parquet
+feats-c/tlog tlog data/clean-00034.parquet
+feats-c/tlog tlog data/clean-00037.parquet
+feats-c/tlog tlog data/clean-00040.parquet
+feats-c/tlog tlog data/clean-00042.parquet
+feats-c/tlog tlog data/clean-00045.parquet
+feats-c/tlog tlog data/clean-00048.parquet
+feats-c/tlog tlog data/clean-00051.parquet
+feats-c/tlog tlog data/clean-00054.parquet
+feats-c/tlog tlog data/clean-00056.parquet
+feats-c/tlog tlog data/clean-00059.parquet
+feats-c/tlog tlog data/clean-00062.parquet
+feats-c/tlog tlog data/clean-00065.parquet
+feats-c/tlog tlog data/clean-00071.parquet
+feats-c/tlog tlog data/clean-00073.parquet
+feats-c/tlog tlog data/clean-00076.parquet
+feats-tlog tlog data/clean-00004.parquet
+feats-tlog tlog data/clean-00020.parquet
+feats-tlog tlog data/clean-00036.parquet
+feats-tlog tlog data/clean-00052.parquet

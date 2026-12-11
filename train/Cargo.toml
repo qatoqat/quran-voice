@@ -1,0 +1,23 @@
+# The GPU trainer without Burn (from qv-gpu's working tree), here for models trained on the clean reference and on audio
+# with a stated licence only. Kaggle builds this workspace; the listener's own crates are in ../crates.
+[workspace]
+resolver = "3"
+members = ["crates/qv-audio", "crates/qv-nn", "crates/qv-nn-gpu", "crates/qv-data", "crates/qv-gpu-train"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+qv-text = { path = "../crates/qv-text" }
+qv-audio = { path = "crates/qv-audio" }
+
+[profile.release]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
