@@ -72,7 +72,8 @@ prep_hf() {  # <folder> <dataset> <path>
   fi
   rm -f "$f"
 }
-zaib() {  # <folder> <slug> <n>: fetch_zaib.sh's sample (random.Random(slug) over the reference's verses)
+zaib() {  # <folder> <slug> <n>: fetch_zaib.sh's sample (random.Random(slug) over the reference's verses). Every curl
+  # has a time limit: without one, a stalled connection held its reader's xargs (and the 11 Dec prep-z session) for hours.
   local out=$T/feats/$1 dir=$T/zaib/$2 name; mkdir -p "$out" "$dir"
   [ -s "$out/$2.json" ] && return 0
   name=$(awk -F '\t' -v s="$2" '$1 == s {print $2; exit}' "$T/zaib-names.txt")
@@ -83,7 +84,7 @@ import json, random, sys
 r = json.load(open(sys.argv[1])); keys = [(v['surah'], v['ayah']) for v in r['verses']]
 random.Random(sys.argv[2]).shuffle(keys)
 for s, a in keys[:int(sys.argv[3])]: print(f'{s:03d} {s:03d}{a:03d} {sys.argv[4]}')" "$R" "$2" "$3" "$(sed -E 's/[^A-Za-z0-9]+/-/g; s/-+$//' <<< "$name" | tr 'A-Z' 'a-z')" |
-    xargs -P 12 -n 3 sh -c 'f="$0/$4.wav"; [ -s "$f" ] || { { curl -sfL --retry 3 "https://cdn.mualim.app/$5/$3/$4.opus" -o "$f.opus" || curl -sfL --retry 5 --retry-all-errors --retry-delay 20 "$1/$2/Verses/$3/$4.opus" -o "$f.opus"; } && ffmpeg -loglevel error -y -i "$f.opus" -ac 1 -ar 16000 "$f" && rm -f "$f.opus"; } || true' \
+    xargs -P 12 -n 3 sh -c 'f="$0/$4.wav"; [ -s "$f" ] || { { curl -sfL --connect-timeout 15 --max-time 60 --retry 3 "https://cdn.mualim.app/$5/$3/$4.opus" -o "$f.opus" || curl -sfL --connect-timeout 15 --max-time 90 --retry 5 --retry-all-errors --retry-delay 20 "$1/$2/Verses/$3/$4.opus" -o "$f.opus"; } && ffmpeg -loglevel error -y -i "$f.opus" -ac 1 -ar 16000 "$f" && rm -f "$f.opus"; } || true' \
       "$dir" "https://huggingface.co/datasets/zaibihassan/Quranic-Recitation-Data/resolve/main" "$enc" 2>/dev/null || true
   flock "$T/prep.lock" "$BIN" prep-dir "$dir" --reference "$R" --reciter "$2" --out "$out/$2" >> "$FETCH" 2>&1 || echo "FAILED prep-dir $2" >> "$FETCH"
   rm -rf "$dir"
