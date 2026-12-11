@@ -9,7 +9,7 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 NAME=${1:-qv-clean-train4}; STEPS=${2:-45000}
-EXC="--exclude-reciters ayat-12-1-2020,ayyoub-ayat,muhanna-ayat,الحذيفي-ايات,Abdullah_Awad_al_Juhani__Murattal --relabel @FIND:fixes.tsv@"
+EXC="--exclude-reciters ayat-12-1-2020,ayyoub-ayat,muhanna-ayat,الحذيفي-ايات,Abdullah_Awad_al_Juhani__Murattal,Abdullaah --relabel @FIND:fixes.tsv@"
 EXTRA=$(python3 -I -c 'import json,sys; e=sys.argv[1]; print(json.dumps({"CHECK":"1",
  "INIT_chunk":"192:4:768:8","X_chunk":"--lr 8e-4 --warmup 2000 --mask chunk:8:8 --up aligned "+e,
  "INIT_band":"192:4:768:8","X_band":"--lr 8e-4 --warmup 2000 "+e,

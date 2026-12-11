@@ -10,7 +10,7 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 NAME=${1:-qv-clean-train3}; STEPS=${2:-12000}
-EXC="--exclude-reciters ayat-12-1-2020,ayyoub-ayat,muhanna-ayat,الحذيفي-ايات,Abdullah_Awad_al_Juhani__Murattal"
+EXC="--exclude-reciters ayat-12-1-2020,ayyoub-ayat,muhanna-ayat,الحذيفي-ايات,Abdullah_Awad_al_Juhani__Murattal,Abdullaah"
 EXTRA=$(python3 -I -c 'import json,sys; e=sys.argv[1]; base="--lr 1e-4 --warmup 300 --mask chunk:8:8 --up aligned --init @FIND:clean-c8/weights.qvw@ --relabel @FIND:fixes.tsv@ "+e
 print(json.dumps({"CHECK":"1", "X_sw": base+" --switch 0.12,1.0,1.5", "X_ctrl": base,
  "COPY_GB":"68","COPY_ORDER":"feats-zaib feats-c/tlog feats-tlog feats-qa","DECREASE":"sw ctrl","LOSS_MAX":"2.0","KEEP_EVERY":"2000","WATCH_S":"600","PLATEAU":"2.6","PLATEAU_STEP":"9000"}, ensure_ascii=False))' "$EXC")
