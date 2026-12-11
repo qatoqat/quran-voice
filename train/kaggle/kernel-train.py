@@ -11,6 +11,30 @@ if steps:
     env["RESUME"] = os.path.dirname(os.path.dirname(steps[0]))
     print("resume from", env["RESUME"])
 p = subprocess.Popen(["bash", run, os.path.dirname(run)], env=env, start_new_session=True)
+# Watchdog: every WATCH_S, print each arm's newest loss line to the kernel log (readable while the kernel runs), and
+# stop an arm whose mean loss over its last 50 lines is still above PLATEAU after step PLATEAU_STEP: it sits on the
+# CTC blank plateau (the 29 Nov cur/T2/T3 collapses) and would burn the rest of the session for nothing.
+WATCH_S, PLATEAU, PLATEAU_STEP = int(EXTRA.get("WATCH_S", 600)), float(EXTRA.get("PLATEAU", 2.6)), int(EXTRA.get("PLATEAU_STEP", 9000))
+def watch():
+    stopped = set()
+    while p.poll() is None:
+        time.sleep(WATCH_S)
+        for log in sorted(glob.glob("/kaggle/working/qv/train-*/log.txt")):
+            arm = log.split("/")[-2][len("train-"):]
+            try:
+                rows = [l.split() for l in open(log) if l.startswith("step ") and " loss " in l]
+            except OSError:
+                continue
+            if not rows:
+                continue
+            print(time.strftime("%H:%M:%S"), arm, " ".join(rows[-1][:8]), flush=True)
+            step, recent = int(rows[-1][1]), [float(r[3]) for r in rows[-50:]]
+            if arm not in stopped and step >= PLATEAU_STEP and sum(recent) / len(recent) > PLATEAU:
+                stopped.add(arm)
+                print(f"WATCHDOG: arm {arm} at step {step}: mean loss {sum(recent) / len(recent):.3f} > {PLATEAU}: blank plateau, stopping it", flush=True)
+                subprocess.run(["pkill", "-TERM", "-f", f"qv/train-{arm} --device"])
+import threading
+threading.Thread(target=watch, daemon=True).start()
 try:
     p.wait(timeout=CAP_MIN * 60)
 except subprocess.TimeoutExpired:

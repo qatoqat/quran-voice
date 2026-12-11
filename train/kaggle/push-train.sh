@@ -14,4 +14,4 @@ json.dump({"id": f"qwesdme/{name}", "title": name, "code_file": "kernel.py", "la
            "enable_gpu": True, "enable_internet": True, "machine_shape": "NvidiaTeslaT4", "dataset_sources": ["qwesdme/qv-clean-src"],
            "competition_sources": [], "kernel_sources": ["qwesdme/" + k for k in kernels.split(",")]}, open(f"{d}/kernel-metadata.json", "w"))
 PY
-cd "$HERE/../../../quran-voice" && timeout 280 data/kaggle/.venv/bin/python3 scripts/kaggle/kaggle4.py kernels push -p "$D" | tail -1; rm -rf "$D"
+timeout 280 kaggle kernels push -p "$D" | tail -1; rm -rf "$D"   # the installed Kaggle CLI (pip install kaggle; KAGGLE_API_TOKEN)

@@ -11,7 +11,10 @@ MODE=${MODE:-loader}; LIMIT=${LIMIT:-}; T0=$(date +%s)
 OUT=${OUT:-/kaggle/working/qv}; T=${TMPQ:-/tmp/qv}; SRC=$T/src; BIN=${BIN:-$SRC/target/release/qv-gpu-train}
 FLAGS="--valid-reciters tlogdev,khaalid_abdullaah_al-qahtaanee,muhammad_jibreel --lr 1e-4 --stream-only --lefts 8,16
   --level-match --room-aug 0.5 --noise-snr 0,30 --mumble 0.15 --vtlp-inband --tempo 0.9,1.1 --tempo-keep 0.3
-  --tempo-keep-words 5 --edge-pause 0.5,300 --breath 0.5 --pause-blank 1.0,4 --seed 8 --chunks 4,8 --mic-noise 0.5,10,20"
+  --tempo-keep-words 5 --edge-pause 0.5,300 --breath 0.5 --pause-blank 1.0,4 --seed 8 --chunks 4,8 --mic-noise 0.5,10,20
+  --exclude-reciters ayat-12-1-2020,ayyoub-ayat,muhanna-ayat,الحذيفي-ايات"
+# fawazahmed0/quran-audio's four "-ayat" folders (qurancomplex.gov.sa sets) state no riwayah, and the Complex also
+# published Qalun and Warsh readings: they are kept out of training (docs/CLEAN.md).
 # Round 2: every item is one whole clip with pauses around it (the trainer has no --context/--concat: a1's 0.4,2,6 /
 # 0.15 cut the previous ayah, joined clips across pauses under 1 s and, for tlog, across two users); time-stretch
 # 0.9-1.1x (gb's lineage: 0.8-2.0x). Every arm drops the utterances of exclude.tsv (IDs only, data/dq's list).
@@ -231,10 +234,13 @@ arms)
     done
   }
   gpus=$(for a in $ARMS; do echo "${a#*:}" | cut -d: -f1; done | awk '!s[$0]++')
+  pids=()
   for g in $gpus; do
     (for a in $ARMS; do IFS=: read -r name gpu st np nb <<< "$a"; [ "$gpu" = "$g" ] && arm "$name" "$gpu" "$st" "$np" "$nb"; done) &
+    pids+=($!)
   done
-  wait
+  wait "${pids[@]}"   # the arms only: a bare wait also waited on nvidia-smi -l, which never ends (the kernel idled to its cap)
+  pkill -f 'nvidia-smi --query-gpu' || true
   stage "arms done" ;;
 esac
 stage "end"
