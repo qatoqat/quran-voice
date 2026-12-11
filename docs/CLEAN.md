@@ -45,3 +45,22 @@ Held-out evaluation, chunk 8 (the app's mask), labels from ref-clean only:
 | phone: tlog shard 21 (never trained on) | 1,000 clips (PER); 300 (tracking), 48 min | 55.02% | 34.7% / 43.3% | 44.0% [38.5-49.7], n=300 | 8.64 / 4.60 | 2.04 s |
 
 Phone labels are the ayah the user meant to read, not a transcript, so part of the phone error is label noise. Phone recordings are the weak spot. Scores: `train/eval/results/`.
+
+## Second run: clean-c8b (11 Dec 2026)
+
+Continued both arms of clean-c8 for 40,000 more steps on Kaggle T4 (qwesdme/qv-clean-train2, `train/kaggle/launch-clean2.sh`), lr 3e-4, warmup 500. Data: 1,003.8 h, 352,672 utterances, 143 reciters (fawazahmed0, zaib, tlog incl. 43 more shards). Excluded: the 4 "-ayat" folders and Abdullah_Awad_al_Juhani (100% PER on all 5 clips checked; 33.95 h dropped in all). Held-out check passed. Final train loss: chunk 1.46, band 1.67. Weights: `clean-c8b/` and `clean-band2/` in qwesdme/qv-clean-model.
+
+Same held-out sets as clean-c8:
+
+| | clean-c8 | clean-c8b |
+|---|---|---|
+| Pro PER (177 ayahs) | 10.73% | 9.48% |
+| Phone PER (1,000 clips) | 55.02% | 53.10% |
+| Pro words tracked, cold / page (30 passages, 35 min) | 92.9 / 95.1% | 90.8 / 92.9% |
+| Pro wrong jumps per min, cold / page | 1.39 / 0.34 | 1.42 / 0.34 |
+| Pro first lock, cold / page | 2.36 / 1.12 s | 2.36 / 1.12 s |
+| Phone words tracked, cold / page (300 clips) | 34.7 / 43.3% | 34.7 / 43.0% |
+| Phone wrong jumps per min, cold / page | 8.64 / 4.60 | 8.91 / 5.00 |
+| Scenario bench (2 readers, visible page), ayah-correct | 89.6% | 88.8% |
+
+Paired by passage, clean-c8b tracks fewer words in 19 of 30 pro passages and more in none (−37 words of 1,730). The lower PER does not carry over to tracking, so **clean-c8 stays the app model**. Phone-mic quality is still weak for both.
