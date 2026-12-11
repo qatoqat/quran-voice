@@ -13,7 +13,9 @@ def find(v):
 EXTRA = {k: find(v) for k, v in EXTRA.items()}
 print("EXTRA", EXTRA)
 run = min(glob.glob("/kaggle/input/**/run-clean.sh", recursive=True), key=lambda p: p.count("/"))
-feats = sorted(glob.glob("/kaggle/input/**/qv/feats", recursive=True))
+# Feature roots: a prep session's qv/feats, or a dataset's feats (e.g. qv-clean-zaib-feats, uploaded without qv/).
+feats = sorted(p for p in glob.glob("/kaggle/input/**/feats", recursive=True)
+               if os.path.isdir(p) and any(c.startswith("feats-") for c in os.listdir(p)))
 print("features from", feats)
 env = dict(os.environ, MODE="arms", MAXF="16000", DEADLINE=str(DEADLINE), ARMS=ARMS, LIMIT=LIMIT, FEATS=",".join(feats), **EXTRA)
 steps = sorted(glob.glob("/kaggle/input/**/train-*/step", recursive=True))
