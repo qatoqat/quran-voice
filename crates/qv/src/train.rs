@@ -252,6 +252,9 @@ pub fn evaluate(model: &Model, corpus: &Corpus, norm: &(Vec<f32>, Vec<f32>), dev
     let (mut errs, mut total) = (0usize, 0usize);
     let mut sample = String::new();
     let (mut emit_sum, mut emit_n) = (0f64, 0usize);
+    // QV_PER_DUMP=<file>: one line per utterance (shard, reciter, surah:ayah, errors, units, frames)
+    // for comparing label quality across datasets.
+    let mut dump = std::env::var("QV_PER_DUMP").ok().map(|p| std::io::BufWriter::new(std::fs::File::create(p).expect("QV_PER_DUMP")));
     for chunk_keys in keys.chunks(8) {
         let b = corpus.make_batch(&chunk_keys.iter().map(|&k| Item::plain(k)).collect::<Vec<_>>(), norm, None);
         let (lp, olens) = model.forward(tensors(&b, device), &b.lens, chunk);
@@ -259,7 +262,15 @@ pub fn evaluate(model: &Model, corpus: &Corpus, norm: &(Vec<f32>, Vec<f32>), dev
         let data: Vec<f32> = lp.into_data().convert::<f32>().try_to_vec::<f32>().unwrap();
         for i in 0..bb {
             let hyp = greedy(&data[i * t * c..(i * t + olens[i]) * c], olens[i], c);
-            errs += edit_distance(&hyp, &b.targets[i]);
+            let e = edit_distance(&hyp, &b.targets[i]);
+            errs += e;
+            if let Some(w) = dump.as_mut() {
+                use std::io::Write;
+                let (si, ui) = chunk_keys[i];
+                let u = &corpus.shards[si].index[ui];
+                let stem = corpus.stems[si].file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+                let _ = writeln!(w, "{stem}\t{}\t{}:{}-{}\t{e}\t{}\t{}", u.reciter, u.surah, u.ayah_from, u.ayah_to, b.targets[i].len(), u.frames);
+            }
             total += b.targets[i].len();
             // Mean emission frame of the reference units under the model's own CTC alignments:
             // d(-log Z_λ)/dλ at 0 is E[Σ t_u] - L·mid (see `qv_model::ctc`).
