@@ -104,6 +104,8 @@ pub struct DataArgs {
     pub mumble: f32,
     pub level_match: bool,
     pub scores: Option<PathBuf>,
+    /// `--relabel <tsv>`: label fixes from `qv label-audit` (see corpus.rs).
+    pub relabel: Option<PathBuf>,
     pub max_unit_loss: f64,
     pub edge_pause: Vec<f32>,
     pub breath: f32,
@@ -145,6 +147,7 @@ impl DataArgs {
             mumble: f.get("mumble", 0.0)?,
             level_match: f.has("level-match"),
             scores: f.opt("scores")?,
+            relabel: f.opt("relabel")?,
             max_unit_loss: f.get("max-unit-loss", 1.0)?,
             edge_pause: f.list("edge-pause", "")?,
             breath: f.get("breath", 0.0)?,

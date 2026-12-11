@@ -1,4 +1,5 @@
 mod amateur;
+mod audit;
 mod amateur2;
 mod amateur2_pool;
 mod average;
@@ -231,6 +232,21 @@ enum Cmd {
         /// A specific checkpoint file instead of <run>/model.bpk.
         #[arg(long)]
         checkpoint: Option<PathBuf>,
+    },
+    /// How well each utterance of a feature directory matches its label under a model of our own (TSV, `--scores` layout).
+    LabelAudit {
+        #[arg(long)]
+        feats: PathBuf,
+        #[arg(long)]
+        run: PathBuf,
+        #[arg(long, default_value = "data/ref-clean.json")]
+        reference: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long, default_value_t = 8)]
+        chunk: usize,
+        #[arg(long, default_value_t = usize::MAX)]
+        limit: usize,
     },
     /// Debug: sensitivity of the model output to its input.
     DebugInput {
@@ -518,6 +534,7 @@ fn main() -> Result<()> {
             println!("all bins: {}", (0..80).map(|b| format!("{:.1}", bin(b))).collect::<Vec<_>>().join(" "));
         }
         Cmd::DebugInput { feats, run, reference } => train::input_sensitivity(&run, &reference, &feats)?,
+        Cmd::LabelAudit { feats, run, reference, out, chunk, limit } => audit::label_audit(&run, &reference, &feats, &out, chunk, limit)?,
         Cmd::EvalPer { feats, run, reference, limit, chunk, checkpoint } => train::eval_dir(&run, &reference, &feats, limit, chunk, checkpoint.as_deref())?,
         Cmd::Check { audio, span, run, reference } => checkcmd::run(&run, &reference, &audio, &span)?,
         Cmd::EvalPointer { audio, timing, run, reference, lead, visible, onset, jump_speech, kappa, timeline } => eval::pointer(&run, &reference, &audio, &timing, qv_track::Options { lead_secs: lead, jump_onset: onset, jump_speech, kappa, ..Default::default() }, visible, timeline.as_deref())?,

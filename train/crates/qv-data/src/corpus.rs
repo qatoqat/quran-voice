@@ -51,6 +51,9 @@ pub fn open_corpus(a: &DataArgs) -> Result<Corpus> {
         corpus.train = keep;
         println!("loss filter: dropped {} of {before} training utterances", before - corpus.train.len());
     }
+    if let Some(path) = &a.relabel {
+        relabel(&mut corpus, &reference, path)?;
+    }
     if let Some(n) = a.max_utts {
         corpus.train.truncate(n);
         corpus.valid = corpus.train.clone();
@@ -66,4 +69,73 @@ pub fn mixing(a: &DataArgs) -> Result<Option<Mixing>> {
         [] => Ok(None),
         _ => anyhow::bail!("--edge-pause takes P,max_frames"),
     }
+}
+
+/// `--relabel <tsv>`: label fixes for training utterances, from `qv label-audit` and `classify.py`. A row is
+/// `shard  index  label  action  span  from  to`: the shard's file stem and the utterance's index in it, its label as
+/// prepped (`s:a-b`; a row whose label differs is not applied: the shard was prepped differently), and
+///   drop     the utterance leaves training
+///   partial  the target becomes units from..to of `span` (the reader recited only that stretch of the label)
+///   relabel  the target becomes units from..to of `span`, another stretch of the same surah, which the utterance is
+///            then labelled with (so `--switch` pairs it by what was recited)
+/// Validation utterances are never changed. Targets of fewer than 4 units, or too long for the frames, are dropped.
+pub fn relabel(corpus: &mut Corpus, reference: &qv_text::reference::Reference, path: &std::path::Path) -> Result<()> {
+    use std::collections::HashMap;
+    let mut fixes: HashMap<(String, usize), (String, String, String, usize, usize)> = HashMap::new();
+    for (n, line) in std::fs::read_to_string(path)?.lines().enumerate() {
+        let f: Vec<&str> = line.split('\t').collect();
+        anyhow::ensure!(f.len() == 7, "{}:{}: want 7 fields, got {}", path.display(), n + 1, f.len());
+        fixes.insert((f[0].to_string(), f[1].parse()?), (f[2].to_string(), f[3].to_string(), f[4].to_string(), f[5].parse()?, f[6].parse()?));
+    }
+    let span = |s: &str| -> Option<(u16, u16, u16)> {
+        let (su, r) = s.split_once(':')?;
+        let (a0, a1) = r.split_once('-')?;
+        Some((su.parse().ok()?, a0.parse().ok()?, a1.parse().ok()?))
+    };
+    let train: std::collections::HashSet<(usize, usize)> = corpus.train.iter().copied().collect();
+    let (mut dropped, mut trimmed, mut moved, mut stale) = (0usize, 0usize, 0usize, 0usize);
+    let mut drop = std::collections::HashSet::new();
+    for si in 0..corpus.shards.len() {
+        let name = corpus.stems[si].file_name().unwrap().to_string_lossy().to_string();
+        for ui in 0..corpus.shards[si].index.len() {
+            let Some((label, action, sp, from, to)) = fixes.get(&(name.clone(), ui)) else { continue };
+            if !train.contains(&(si, ui)) {
+                continue;
+            }
+            let u = &corpus.shards[si].index[ui];
+            if *label != format!("{}:{}-{}", u.surah, u.ayah_from, u.ayah_to) {
+                stale += 1;
+                continue;
+            }
+            let frames = u.frames as usize;
+            let new = match action.as_str() {
+                "drop" => None,
+                "partial" | "relabel" => span(sp).and_then(|(s, a0, a1)| {
+                    let units = reference.span_units(s, a0, a1)?;
+                    let t = (*to).min(units.len());
+                    (t >= from + 4).then(|| (s, a0, a1, units[*from..t].to_vec()))
+                }),
+                other => anyhow::bail!("{}: unknown action {other:?}", path.display()),
+            };
+            match new {
+                Some((s, a0, a1, units)) if crate::data::qv_model_frames(frames) >= units.len() * 12 / 10 + 2 => {
+                    if action == "relabel" {
+                        let u = &mut corpus.shards[si].index[ui];
+                        (u.surah, u.ayah_from, u.ayah_to) = (s, a0, a1);
+                        moved += 1;
+                    } else {
+                        trimmed += 1;
+                    }
+                    corpus.units[si][ui] = units;
+                }
+                _ => {
+                    drop.insert((si, ui));
+                    dropped += 1;
+                }
+            }
+        }
+    }
+    corpus.train.retain(|k| !drop.contains(k));
+    println!("relabel {}: {moved} relabelled, {trimmed} trimmed, {dropped} dropped, {stale} rows not applied (label differs)", path.display());
+    Ok(())
 }
