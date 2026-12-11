@@ -111,8 +111,18 @@ if [ -n "${FEATS:-}" ]; then
   done
   stage "linked $(find "$T/feats" -name '*.json' | wc -l) shards from $FEATS"
   if [ "${COPY_FEATS:-1}" = 1 ]; then   # /kaggle/input is slow for the loader's random reads (smoke run: 1.5 s of 1.8 s/step)
-    find "$T/feats" -type l -print0 | xargs -0 -P 8 -I{} sh -c 'cp --remove-destination "$(readlink "$1")" "$1"' _ {}
-    stage "copied the shards to local disk: $(du -sh "$T/feats" | cut -f1)"
+    # Copy within COPY_GB (default 68): the 11 Dec train2 copy of 118 GB failed after ~450 s at ~200 MB/s, so the
+    # session's local disk holds ~85-90 GB whatever df says. Folders in COPY_ORDER go first; whatever is past the
+    # budget stays a link into /kaggle/input (slow random reads), and a failed copy keeps its link.
+    budget=$(( ${COPY_GB:-68} * 1024 * 1024 * 1024 )); used=0
+    for d in ${COPY_ORDER:-} $(cd "$T/feats" && find . -mindepth 1 -type d -printf '%P\n' | sort); do
+      [ -d "$T/feats/$d" ] || continue
+      while IFS= read -r -d '' f; do
+        sz=$(stat -L -c %s "$f"); [ $(( used + sz )) -le "$budget" ] || continue
+        if cp "$(readlink "$f")" "$f.part" 2>> "$OUT/copy-errors.txt" && mv -f "$f.part" "$f"; then used=$(( used + sz )); else rm -f "$f.part"; fi
+      done < <(find "$T/feats/$d" -maxdepth 1 -type l -print0)
+    done
+    stage "copied $(( used / 1024 / 1024 / 1024 )) GB of shards to local disk; $(find "$T/feats" -type l | wc -l) files left linked to /kaggle/input"
   fi
 else
   stage "fetch and prep $(wc -l < "$T/todo.txt") entries"
