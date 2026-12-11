@@ -2,6 +2,16 @@
 import glob, json, os, signal, subprocess, time
 CAP_MIN, DEADLINE, ARMS, LIMIT = @CAP@, @DEADLINE@, "@ARMS@", "@LIMIT@"
 EXTRA = json.loads('''@EXTRA@''')
+# "@FIND:<glob under /kaggle/input>@" in an EXTRA value: the first match (e.g. a mounted model to start an arm from).
+def find(v):
+    import re
+    def one(m):
+        hits = sorted(glob.glob("/kaggle/input/**/" + m.group(1), recursive=True))
+        assert hits, f"nothing matches {m.group(1)}"
+        return hits[0]
+    return re.sub(r"@FIND:([^@]+)@", one, v)
+EXTRA = {k: find(v) for k, v in EXTRA.items()}
+print("EXTRA", EXTRA)
 run = min(glob.glob("/kaggle/input/**/run-clean.sh", recursive=True), key=lambda p: p.count("/"))
 feats = sorted(glob.glob("/kaggle/input/**/qv/feats", recursive=True))
 print("features from", feats)
