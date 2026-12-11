@@ -4,3 +4,4 @@
 /extension/engine
 /web/node_modules
 /train/target
+__pycache__/
