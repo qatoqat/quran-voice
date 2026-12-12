@@ -23,7 +23,8 @@ for r in rows:
     elif H < 6:
         k, act = "drop: too little heard", ("drop", lab, 0, 0)
     elif pe / h <= 0.3:
-        if pt - pf < 0.85 * L and pe / h <= 0.2 and pt - pf >= 6:
+        # the heard part leaves a stretch of the label unheard (an extra ayah, a stop part-way): train on the part
+        if pt - pf < 0.85 * L and pt - pf >= 6 and L - (pt - pf) >= 6:
             k, act = "trim: part of label", ("partial", lab, pf, pt)
         else:
             k, act = "keep", None
