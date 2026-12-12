@@ -18,7 +18,9 @@ for r in rows:
     if sc <= qc + 2: alt = (sspan, sc, sf, st, True)
     else: alt = (qspan, qc, qf, qt, False)
     aspan, ac, af, at, same = alt
-    if H < 6:
+    if H < 6 and L < 10 and e <= 1:
+        k, act = "keep", None  # a short ayah (Ya-Sin, Ha-Mim) heard right
+    elif H < 6:
         k, act = "drop: too little heard", ("drop", lab, 0, 0)
     elif pe / h <= 0.3:
         if pt - pf < 0.85 * L and pe / h <= 0.2 and pt - pf >= 6:
