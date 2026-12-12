@@ -1,0 +1,12 @@
+{
+  "d_ff": 768,
+  "d_model": 192,
+  "dropout": 0.1,
+  "heads": 4,
+  "kernel": 15,
+  "n_inner": 6,
+  "n_mels": 80,
+  "n_outer": 3,
+  "num_classes": 36,
+  "sub_channels": 64
+}
