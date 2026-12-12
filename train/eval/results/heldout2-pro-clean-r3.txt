@@ -1,0 +1,6 @@
+r3app          page n= 41 219.5 min | words  94.7% | wrong/min  0.05 | items with wrong  22.0% | lock 7.4 | locked 100% | AaqibAzeez: 95.6%/0.03 Anasskoko: 88.4%/0.25
+r3app          cold n= 41 219.5 min | words  93.6% | wrong/min  0.57 | items with wrong  73.2% | lock 8.64 | locked 98% | AaqibAzeez: 94.9%/0.49 Anasskoko: 84.7%/1.27
+r3app@L        page n= 41 219.5 min | words  94.3% | wrong/min  0.01 | items with wrong   4.9% | lock 7.68 | locked 100% | AaqibAzeez: 95.3%/0.01 Anasskoko: 87.5%/0.00
+r3app@L        cold n= 41 219.5 min | words  93.4% | wrong/min  0.26 | items with wrong  43.9% | lock 8.68 | locked 98% | AaqibAzeez: 94.8%/0.25 Anasskoko: 83.5%/0.37
+r3             page n= 41 219.5 min | words  95.0% | wrong/min  0.05 | items with wrong  14.6% | lock 7.24 | locked 100% | AaqibAzeez: 95.9%/0.05 Anasskoko: 88.5%/0.12
+r3             cold n= 41 219.5 min | words  93.7% | wrong/min  0.69 | items with wrong  78.0% | lock 8.56 | locked 98% | AaqibAzeez: 94.9%/0.61 Anasskoko: 85.2%/1.35

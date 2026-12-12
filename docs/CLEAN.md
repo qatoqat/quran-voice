@@ -155,3 +155,9 @@ a formula and a basmala are not counted) and first lock.
 clean-r3 with the app's settings (`QV_X_PAGE_PRIOR=0.9 QV_X_YOUNG=2`), phone set: page 96.9% words, 0.25 wrong jumps
 per min; cold 94.8%, 0.82 per min; counting Locked only, cold 93.9%, 0.28 per min. Run 4 (from scratch on the first
 audit's labels): page 93.1%, cold 91.1%: worse, so it is not used.
+
+Same settings, pro set (41 recordings, 219.5 min): page 94.7% words, 0.05 wrong jumps per min; cold 93.6%, 0.57 per
+min; counting Locked only, cold 93.4%, 0.26 per min. Median first lock 7.4 s (page), 8.6 s (cold). By reader, page
+then cold: Aaqib Azeez (15 recordings) 95.6%/0.03 and 94.9%/0.49; Anasskoko (26 short surahs) 88.4%/0.25 and
+84.7%/1.27. Weak spots: the live recording of 12:1-22, which has room echo, only 12% of words tracked (the model stays
+in Searching most of the time); and on short surahs the first seconds go before a lock, so fewer words are tracked.
