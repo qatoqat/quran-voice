@@ -161,3 +161,24 @@ min; counting Locked only, cold 93.4%, 0.26 per min. Median first lock 7.4 s (pa
 then cold: Aaqib Azeez (15 recordings) 95.6%/0.03 and 94.9%/0.49; Anasskoko (26 short surahs) 88.4%/0.25 and
 84.7%/1.27. Weak spots: the live recording of 12:1-22, which has room echo, only 12% of words tracked (the model stays
 in Searching most of the time); and on short surahs the first seconds go before a lock, so fewer words are tracked.
+
+## Fifth run: clean-r5 (12 Dec 2026)
+
+clean-r3 fine-tuned 12,000 steps (lr 1e-4, chunk:8:8) on the second label audit (qwesdme/qv-clean-train5,
+`train/kaggle/launch-clean5.sh`; `--relabel` applied 26,327 relabels, 12,415 trims, 147,838 drops, none refused), all
+1,004 h. Two arms: `sw` keeps run 3's switch rate (0.12), `sw25` doubles it (0.25). Held-out and verify checks passed.
+Picked on dev (scenario bench ayah-correct 91.2% vs 91.1% for clean-r3 and 90.9% for `sw`; wrong-locked 6.8% vs 7.0%):
+`sw25` is clean-r5, in `clean-r5/` of qwesdme/qv-clean-model.
+
+Whole-recording held-out sets, app settings, words tracked / wrong jumps per min (Locked only in brackets):
+
+| | clean-r3 | clean-r5 (`sw25`) | `sw` arm |
+|---|---|---|---|
+| Phone, page | 96.9% / 0.25 | 97.0% / 0.23 | 97.0% / 0.25 |
+| Phone, cold | 94.8% / 0.82 (0.28) | 94.9% / 0.90 (0.28) | 94.9% / 0.88 (0.30) |
+| Pro, page | 94.7% / 0.05 | 95.2% / 0.04 | 95.0% / 0.05 |
+| Pro, cold | 93.6% / 0.57 (0.26) | 94.1% / 0.42 (0.18) | 93.9% / 0.42 (0.20) |
+| Pro, Anasskoko (26 short surahs), page | 88.4% | 90.7% | 89.6% |
+
+A small step: better on pro, the same on phone apart from slightly more cold wrong jumps (0.90 vs 0.82 per min).
+The live, echoey recording of 12:1-22 is still poor (16% of words). Scores: `train/eval/results/heldout2-*-clean-r5.txt`.

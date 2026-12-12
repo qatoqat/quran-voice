@@ -1,0 +1,10 @@
+r3app          page n=162 236.1 min | words  96.9% | wrong/min  0.25 | items with wrong  22.2% | lock 3.08 | locked 99% | R1: 97.1%/0.26 R2: 94.9%/0.07
+r3app          cold n=162 236.1 min | words  94.8% | wrong/min  0.82 | items with wrong  49.4% | lock 4.24 | locked 97% | R1: 95.3%/0.76 R2: 88.5%/1.65
+r5w25app       page n=162 236.1 min | words  97.0% | wrong/min  0.23 | items with wrong  20.4% | lock 2.96 | locked 99% | R1: 97.1%/0.24 R2: 95.9%/0.00
+r5w25app       cold n=162 236.1 min | words  94.9% | wrong/min  0.90 | items with wrong  55.6% | lock 4.2 | locked 98% | R1: 95.4%/0.82 R2: 89.9%/2.05
+r5w25app@L     page n=162 236.1 min | words  96.6% | wrong/min  0.10 | items with wrong   9.9% | lock 3.12 | locked 99% | R1: 96.8%/0.10 R2: 95.2%/0.00
+r5w25app@L     cold n=162 236.1 min | words  94.1% | wrong/min  0.28 | items with wrong  27.2% | lock 4.56 | locked 97% | R1: 94.5%/0.28 R2: 89.5%/0.26
+r5app          page n=162 236.1 min | words  97.0% | wrong/min  0.25 | items with wrong  22.2% | lock 2.88 | locked 99% | R1: 97.2%/0.26 R2: 95.1%/0.00
+r5app          cold n=162 236.1 min | words  94.9% | wrong/min  0.88 | items with wrong  54.3% | lock 4.2 | locked 98% | R1: 95.4%/0.81 R2: 89.2%/1.91
+r5app@L        page n=162 236.1 min | words  96.6% | wrong/min  0.09 | items with wrong   9.9% | lock 3.12 | locked 99% | R1: 96.8%/0.10 R2: 94.3%/0.00
+r5app@L        cold n=162 236.1 min | words  94.0% | wrong/min  0.30 | items with wrong  28.4% | lock 4.68 | locked 97% | R1: 94.5%/0.30 R2: 88.7%/0.33
