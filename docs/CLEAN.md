@@ -42,9 +42,9 @@ Held-out evaluation, chunk 8 (the app's mask), labels from ref-clean only:
 | set | n | PER | words tracked (cold / page) | ayah ends hit (page) | wrong jumps/min (cold / page) | first lock (page, median) |
 |---|---|---|---|---|---|---|
 | pro: 15 held-out zaib readers | 177 ayahs; 30 passages, 35 min | 10.73% | 92.9% / 95.1% | 98.3% [95.2-99.4], n=180 | 1.39 / 0.34 | 1.12 s |
-| phone: tlog shard 21 (never trained on) | 1,000 clips (PER); 300 (tracking), 48 min | 55.02% | 34.7% / 43.3% | 44.0% [38.5-49.7], n=300 | 8.64 / 4.60 | 2.04 s |
+| phone: tlog shard 21 (never trained on) | 1,000 clips (PER); 300 (tracking), 48 min | 55.02% | 34.7% / 43.3% | 44.0% [38.5-49.7], n=300 | 8.16 / 4.56 | 2.04 s |
 
-Phone labels are the ayah the user meant to read, not a transcript, so part of the phone error is label noise. Phone recordings are the weak spot. Scores: `train/eval/results/`.
+Wrong jumps do not count a formula (ta'awwudh or basmala, surah 0 in the tracker), which the apps never display (rescored 12 Dec; before, they did). Phone labels are the ayah the user meant to read, not a transcript, so part of the phone error is label noise. Phone recordings are the weak spot. Scores: `train/eval/results/`.
 
 ## Second run: clean-c8b (11 Dec 2026)
 
@@ -60,7 +60,7 @@ Same held-out sets as clean-c8:
 | Pro wrong jumps per min, cold / page | 1.39 / 0.34 | 1.42 / 0.34 |
 | Pro first lock, cold / page | 2.36 / 1.12 s | 2.36 / 1.12 s |
 | Phone words tracked, cold / page (300 clips) | 34.7 / 43.3% | 34.7 / 43.0% |
-| Phone wrong jumps per min, cold / page | 8.64 / 4.60 | 8.91 / 5.00 |
+| Phone wrong jumps per min, cold / page | 8.16 / 4.56 | 8.37 / 5.00 |
 | Scenario bench (2 readers, visible page), ayah-correct | 89.6% | 88.8% |
 
 Paired by passage, clean-c8b tracks fewer words in 19 of 30 pro passages and more in none (−37 words of 1,730). The lower PER does not carry over to tracking, so **clean-c8 stays the app model**. Phone-mic quality is still weak for both.
@@ -119,9 +119,9 @@ Same held-out test sets as above:
 | Pro words tracked, cold / page (30 passages, 35 min) | 92.9 / 95.1% | 96.0 / 98.3% | – / 98.0% |
 | Pro wrong jumps per min, cold / page | 1.39 / 0.34 | 1.44 / 0.31 | – / 0.17 |
 | Phone words tracked, cold / page (300 clips) | 34.7 / 43.3% | 39.2 / 47.0% | – / 48.0% |
-| Phone wrong jumps per min, cold / page | 8.64 / 4.60 | 11.78 / 6.53 | – / 4.92 |
+| Phone wrong jumps per min, cold / page | 8.16 / 4.56 | 11.25 / 6.48 | – / 4.87 |
 | Phone, 93 clips whose label both audits accept: words, page | 86.8% | 89.4% | 89.5% |
-| the same, wrong jumps per min, page | 2.24 | 2.51 | 1.36 |
+| the same, wrong jumps per min, page | 2.24 | 2.51 | 1.29 |
 | Scenario bench (2 readers, visible page), ayah-correct | 89.6% | 91.1% | |
 
 Paired by passage (pro, page): clean-r3 tracks more words in 14, fewer in 2 (+54 words). Most phone clips' labels are

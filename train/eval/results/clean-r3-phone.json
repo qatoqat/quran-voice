@@ -11,12 +11,12 @@
    39.5,
    50.7
   ],
-  "wrong_jumps": 563,
-  "wrong_per_min": 11.78,
-  "items_with_wrong_pct": 77.3,
+  "wrong_jumps": 538,
+  "wrong_per_min": 11.25,
+  "items_with_wrong_pct": 75.3,
   "items_with_wrong_ci": [
-   72.3,
-   81.7
+   70.2,
+   79.9
   ],
   "locked_items_pct": 58.7,
   "locked_ci": [
@@ -42,8 +42,8 @@
    40.1,
    51.3
   ],
-  "wrong_jumps": 312,
-  "wrong_per_min": 6.53,
+  "wrong_jumps": 310,
+  "wrong_per_min": 6.48,
   "items_with_wrong_pct": 59.7,
   "items_with_wrong_ci": [
    54.0,

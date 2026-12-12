@@ -167,7 +167,8 @@ def score_item(spans, events, nwords):
                 return i
         return len(spans) - 1
     wrong, first, prev = 0, None, None
-    shown = [(t, (s, ay, w), st) for t, s, ay, w, st in events if st in ("Tentative", "Locked", "Drifting")]
+    # shown = what a front end displays: a formula (surah 0: ta'awwudh, basmala before a surah) is never displayed
+    shown = [(t, (s, ay, w), st) for t, s, ay, w, st in events if st in ("Tentative", "Locked", "Drifting") and s != 0]
     for t, (s, ay, w), st in shown:
         i = true_at(t)
         j = idx.get((s, ay))

@@ -11,12 +11,12 @@
    82.6,
    94.8
   ],
-  "wrong_jumps": 144,
-  "wrong_per_min": 9.78,
-  "items_with_wrong_pct": 76.3,
+  "wrong_jumps": 137,
+  "wrong_per_min": 9.3,
+  "items_with_wrong_pct": 72.0,
   "items_with_wrong_ci": [
-   66.8,
-   83.8
+   62.2,
+   80.1
   ],
   "locked_items_pct": 100.0,
   "locked_ci": [
