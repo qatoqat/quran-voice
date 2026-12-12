@@ -64,3 +64,66 @@ Same held-out sets as clean-c8:
 | Scenario bench (2 readers, visible page), ayah-correct | 89.6% | 88.8% |
 
 Paired by passage, clean-c8b tracks fewer words in 19 of 30 pro passages and more in none (−37 words of 1,730). The lower PER does not carry over to tracking, so **clean-c8 stays the app model**. Phone-mic quality is still weak for both.
+
+## Label audit (12 Dec 2026)
+
+Many tlog labels are the ayah the user meant to read, not what they read. `qv label-audit` (kernel
+`train/kaggle/kernel-audit.py`) runs clean-c8 over every training clip, searches the whole clean reference for what it
+heard, and `train/eval/label_classify.py` sorts each clip into keep, relabel (it read a different ayah), trim (it read
+part of the labelled ayah, or the label runs past what it read), or drop (too little heard, unmatched). Clips are never
+cut or altered: a relabel or trim only changes the target. The trainer applies the list with `--relabel`.
+
+8 parts, 282 shards, about 464,000 clips. Kept: fawazahmed0 96.1%, zaib 93.5%, tlog about 38–40% (33–38% unmatched,
+about 8% relabelled, 3–4% trimmed). The fix list: 138,313 drops, 14,431 trims, 30,323 relabels (private Kaggle dataset
+qwesdme/qv-clean-fixes).
+
+fawazahmed0's `Abdullaah` folder is 92% "too little heard" (2.7 h in the audited parts) and its source is not stated:
+excluded by name.
+
+Memorisation check: on tlog clips clean-c8 trained on it keeps 40.3% of labels; on never-trained shards 21 and 41, 39.4%
+and 30.7%. The audit is not just repeating labels it learnt.
+
+### How precise is it (`train/eval/labelbench/`)
+
+The tool is scored on held-out clips whose true label is known, with about 60% of their labels deliberately swapped
+(a nearby ayah, a far one, another surah, or a label that runs into the next or previous ayah). Only the labels are
+swapped; the audio is the original file, untouched. A fix counts as right if its target is within max(2, 10%) edits of
+the true one (`--part` also accepts a trim inside the true ayah).
+
+| set | clips | fixes right | wrong labels left after the fix | good labels dropped |
+|---|---|---|---|---|
+| pro: held-out readers (zaib, fawazahmed0) | 652 | 99.4% | 1.0% | 1 |
+| phone: tlog shard 21, clips both models accept | 2,009 | 97.4% | 1.6% | 0 |
+| phone: tlog shard 41, same | 1,514 | 97.3% | 1.9% | 0 |
+| phone 21, two judges must agree (clean-c8 + clean-r3, `agree.py`) | 2,009 | 97.8% | 1.3% | 16 |
+| phone 41, two judges | 1,514 | 98.4% | 1.2% | 10 |
+
+Most remaining misses are clips that run into the next ayah, where the answer key itself is not exact. The tool
+drops rather than guesses: of the swapped phone labels it could have recovered, about 120 per shard are dropped
+(170–200 with two judges).
+
+## Third run: clean-r3 (12 Dec 2026)
+
+Fine-tuned clean-c8 (both arms) on the audited labels (qwesdme/qv-clean-train3, `train/kaggle/launch-clean3.sh`;
+`--relabel` applied 10,853 relabels, 4,853 trims, 50,686 drops). 171,566 utterances, 562.8 h, 144 reciters.
+The "switch" arm (`--switch 0.12,1.0,1.5`, training on clips that jump between ayahs) is clean-r3. Weights:
+`clean-r3/` in qwesdme/qv-clean-model. It is the app's "Quick voice" model, run with `QV_X_PAGE_PRIOR=0.9 QV_X_YOUNG=2`
+("app" below).
+
+Same held-out test sets as above:
+
+| | clean-c8 | clean-r3 | clean-r3, app settings |
+|---|---|---|---|
+| Pro PER (177 ayahs) | 10.73% | 9.97% | |
+| Phone PER (1,000 clips) | 55.02% | 54.40% | |
+| Pro words tracked, cold / page (30 passages, 35 min) | 92.9 / 95.1% | 96.0 / 98.3% | – / 98.0% |
+| Pro wrong jumps per min, cold / page | 1.39 / 0.34 | 1.44 / 0.31 | – / 0.17 |
+| Phone words tracked, cold / page (300 clips) | 34.7 / 43.3% | 39.2 / 47.0% | – / 48.0% |
+| Phone wrong jumps per min, cold / page | 8.64 / 4.60 | 11.78 / 6.53 | – / 4.92 |
+| Phone, 93 clips whose label both audits accept: words, page | 86.8% | 89.4% | 89.5% |
+| the same, wrong jumps per min, page | 2.24 | 2.51 | 1.36 |
+| Scenario bench (2 readers, visible page), ayah-correct | 89.6% | 91.1% | |
+
+Paired by passage (pro, page): clean-r3 tracks more words in 14, fewer in 2 (+54 words). Most phone clips' labels are
+not what was read (see the audit), so the 300-clip phone numbers mostly measure label noise; the 93 verified clips are
+the better phone measure, but they were chosen by our own models. Scores: `train/eval/results/clean-r3*.json`.

@@ -1,0 +1,64 @@
+{
+ "pro/cold": {
+  "items": 30,
+  "readers": 15,
+  "minutes": 35.3,
+  "words": 1730,
+  "words_tracked_pct": 96.0,
+  "ayah_ends": 180,
+  "ayah_ends_hit_pct": 98.9,
+  "ayah_ends_ci": [
+   96.0,
+   99.7
+  ],
+  "wrong_jumps": 51,
+  "wrong_per_min": 1.44,
+  "items_with_wrong_pct": 80.0,
+  "items_with_wrong_ci": [
+   62.7,
+   90.5
+  ],
+  "locked_items_pct": 100.0,
+  "locked_ci": [
+   88.6,
+   100.0
+  ],
+  "median_first_lock_s": 2.36,
+  "items_ge90pct_words": 27,
+  "items_ge90pct_ci": [
+   74.4,
+   96.5
+  ]
+ },
+ "pro/page": {
+  "items": 30,
+  "readers": 15,
+  "minutes": 35.3,
+  "words": 1730,
+  "words_tracked_pct": 98.3,
+  "ayah_ends": 180,
+  "ayah_ends_hit_pct": 98.9,
+  "ayah_ends_ci": [
+   96.0,
+   99.7
+  ],
+  "wrong_jumps": 11,
+  "wrong_per_min": 0.31,
+  "items_with_wrong_pct": 36.7,
+  "items_with_wrong_ci": [
+   21.9,
+   54.5
+  ],
+  "locked_items_pct": 100.0,
+  "locked_ci": [
+   88.6,
+   100.0
+  ],
+  "median_first_lock_s": 1.04,
+  "items_ge90pct_words": 29,
+  "items_ge90pct_ci": [
+   83.3,
+   99.4
+  ]
+ }
+}

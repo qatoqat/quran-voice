@@ -1,0 +1,64 @@
+{
+ "phone/cold": {
+  "items": 93,
+  "readers": "unknown (tlog has no speaker IDs)",
+  "minutes": 14.7,
+  "words": 968,
+  "words_tracked_pct": 79.4,
+  "ayah_ends": 93,
+  "ayah_ends_hit_pct": 90.3,
+  "ayah_ends_ci": [
+   82.6,
+   94.8
+  ],
+  "wrong_jumps": 144,
+  "wrong_per_min": 9.78,
+  "items_with_wrong_pct": 76.3,
+  "items_with_wrong_ci": [
+   66.8,
+   83.8
+  ],
+  "locked_items_pct": 100.0,
+  "locked_ci": [
+   96.0,
+   100.0
+  ],
+  "median_first_lock_s": 2.4,
+  "items_ge90pct_words": 28,
+  "items_ge90pct_ci": [
+   21.7,
+   40.1
+  ]
+ },
+ "phone/page": {
+  "items": 93,
+  "readers": "unknown (tlog has no speaker IDs)",
+  "minutes": 14.7,
+  "words": 968,
+  "words_tracked_pct": 89.4,
+  "ayah_ends": 93,
+  "ayah_ends_hit_pct": 90.3,
+  "ayah_ends_ci": [
+   82.6,
+   94.8
+  ],
+  "wrong_jumps": 37,
+  "wrong_per_min": 2.51,
+  "items_with_wrong_pct": 37.6,
+  "items_with_wrong_ci": [
+   28.5,
+   47.8
+  ],
+  "locked_items_pct": 100.0,
+  "locked_ci": [
+   96.0,
+   100.0
+  ],
+  "median_first_lock_s": 1.64,
+  "items_ge90pct_words": 50,
+  "items_ge90pct_ci": [
+   43.7,
+   63.5
+  ]
+ }
+}

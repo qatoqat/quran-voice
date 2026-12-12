@@ -1,0 +1,33 @@
+{
+ "phone/page": {
+  "items": 93,
+  "readers": "unknown (tlog has no speaker IDs)",
+  "minutes": 14.7,
+  "words": 968,
+  "words_tracked_pct": 89.5,
+  "ayah_ends": 93,
+  "ayah_ends_hit_pct": 90.3,
+  "ayah_ends_ci": [
+   82.6,
+   94.8
+  ],
+  "wrong_jumps": 20,
+  "wrong_per_min": 1.36,
+  "items_with_wrong_pct": 19.4,
+  "items_with_wrong_ci": [
+   12.6,
+   28.5
+  ],
+  "locked_items_pct": 100.0,
+  "locked_ci": [
+   96.0,
+   100.0
+  ],
+  "median_first_lock_s": 1.76,
+  "items_ge90pct_words": 52,
+  "items_ge90pct_ci": [
+   45.8,
+   65.6
+  ]
+ }
+}
