@@ -80,6 +80,14 @@ qwesdme/qv-clean-fixes).
 fawazahmed0's `Abdullaah` folder is 92% "too little heard" (2.7 h in the audited parts) and its source is not stated:
 excluded by name.
 
+Two of the audit's parts covered the same tlog shards, so 9 of the 73 tlog shards (about 44,000 clips) were never
+audited and kept their own labels in runs 3 and 4. The second audit (below) covers all 73.
+
+Second audit (for run 5): clean-r3 audited every tlog shard again. A tlog clip is kept when both judges keep it, gets a
+fix when both fix it to the same target (within max(2, 10%) edits; `train/eval/labelbench/agree.py`), and is dropped
+when they disagree; the 9 shards only clean-r3 audited follow clean-r3. fawazahmed0 and zaib keep clean-c8's verdicts.
+The list: 145,411 drops, 12,277 trims, 26,067 relabels (private Kaggle dataset qwesdme/qv-clean-fixes2).
+
 Memorisation check: on tlog clips clean-c8 trained on it keeps 40.3% of labels; on never-trained shards 21 and 41, 39.4%
 and 30.7%. The audit is not just repeating labels it learnt.
 
