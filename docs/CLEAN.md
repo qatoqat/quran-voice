@@ -182,3 +182,9 @@ Whole-recording held-out sets, app settings, words tracked / wrong jumps per min
 
 A small step: better on pro, the same on phone apart from slightly more cold wrong jumps (0.90 vs 0.82 per min).
 The live, echoey recording of 12:1-22 is still poor (16% of words). Scores: `train/eval/results/heldout2-*-clean-r5.txt`.
+
+The app ships clean-r3 rounded to 8 bits (weight-only int8, one scale per output column; recipe in
+`crates/qv-model/examples/q8sim.rs`, whose int8 values and scales match the app's file byte for byte). Scored the
+same way: phone page 97.0% / 0.25, cold 94.8% / 0.80; pro page 94.7% / 0.05, cold 93.6% / 0.37. No loss from 8 bits;
+the lower pro cold wrong-jump rate (0.37 vs 0.57) is a few jumps on long recordings moving either way, not a gain to
+count on. Scores: `train/eval/results/heldout2-*-clean-r3-q8.txt`.
