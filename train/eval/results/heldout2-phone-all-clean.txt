@@ -1,0 +1,14 @@
+c8             page n=162 236.1 min | words  91.2% | wrong/min  0.33 | items with wrong  30.2% | lock 3.08 | locked 98% | R1: 91.5%/0.33 R2: 88.4%/0.26
+c8             cold n=162 236.1 min | words  89.0% | wrong/min  0.97 | items with wrong  60.5% | lock 4.28 | locked 96% | R1: 89.6%/0.88 R2: 83.2%/2.24
+c8b            page n=162 236.1 min | words  89.9% | wrong/min  0.30 | items with wrong  32.1% | lock 2.8 | locked 99% | R1: 90.1%/0.30 R2: 86.9%/0.33
+c8b            cold n=162 236.1 min | words  87.8% | wrong/min  0.91 | items with wrong  63.0% | lock 4.2 | locked 96% | R1: 88.4%/0.77 R2: 80.8%/2.84
+r3ctrl         page n=162 236.1 min | words  94.2% | wrong/min  0.39 | items with wrong  35.8% | lock 2.92 | locked 99% | R1: 94.4%/0.39 R2: 92.3%/0.33
+r3ctrl         cold n=162 236.1 min | words  92.4% | wrong/min  1.24 | items with wrong  74.7% | lock 4.08 | locked 98% | R1: 92.8%/1.12 R2: 87.2%/2.97
+r3             page n=162 236.1 min | words  97.0% | wrong/min  0.40 | items with wrong  34.0% | lock 2.92 | locked 99% | R1: 97.2%/0.41 R2: 93.9%/0.26
+r3             cold n=162 236.1 min | words  95.0% | wrong/min  1.23 | items with wrong  70.4% | lock 4.04 | locked 98% | R1: 95.6%/1.14 R2: 89.1%/2.57
+r3app          page n=162 236.1 min | words  96.9% | wrong/min  0.25 | items with wrong  22.2% | lock 3.08 | locked 99% | R1: 97.1%/0.26 R2: 94.9%/0.07
+r3app          cold n=162 236.1 min | words  94.8% | wrong/min  0.82 | items with wrong  49.4% | lock 4.24 | locked 97% | R1: 95.3%/0.76 R2: 88.5%/1.65
+r3app@L        page n=162 236.1 min | words  96.5% | wrong/min  0.10 | items with wrong  10.5% | lock 3.16 | locked 99% | R1: 96.7%/0.10 R2: 94.0%/0.00
+r3app@L        cold n=162 236.1 min | words  93.9% | wrong/min  0.28 | items with wrong  26.5% | lock 4.84 | locked 96% | R1: 94.4%/0.28 R2: 88.3%/0.20
+r4             page n=162 236.1 min | words  93.1% | wrong/min  0.37 | items with wrong  35.8% | lock 2.76 | locked 99% | R1: 93.3%/0.38 R2: 90.9%/0.26
+r4             cold n=162 236.1 min | words  91.1% | wrong/min  1.10 | items with wrong  69.1% | lock 4.12 | locked 99% | R1: 91.6%/0.97 R2: 85.5%/2.97
