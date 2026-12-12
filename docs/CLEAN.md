@@ -127,3 +127,23 @@ Same held-out test sets as above:
 Paired by passage (pro, page): clean-r3 tracks more words in 14, fewer in 2 (+54 words). Most phone clips' labels are
 not what was read (see the audit), so the 300-clip phone numbers mostly measure label noise; the 93 verified clips are
 the better phone measure, but they were chosen by our own models. Scores: `train/eval/results/clean-r3*.json`.
+
+## Second held-out set: whole recordings (12 Dec 2026)
+
+Whole, unaltered recordings that no clean model trained on (not zaib, not tlog, not fawazahmed0), converted to 16 kHz
+mono and nothing else. Checked at each source on 12 Dec 2026.
+
+| set | source | licence, as stated there | what it is |
+|---|---|---|---|
+| phone | huggingface.co/datasets/nurlingo/quran-recitation-events | CC BY 4.0 in the dataset card; reciters consented; reference text Tanzil | 162 recordings, 236 min, 2 reciters (R1 131, R2 31), phone/laptop mics; annotated omissions are left out of the words to track |
+| pro | Wikimedia Commons, uploads by Atcovi of Aaqib Azeez's recitation ("own work", "Hafs an Asim") | CC0 (all 15 files) | 15 recordings, 195 min: whole surahs 19, 31, 32, 36, 48, 50, 55 (twice), 56, 67 (twice), 70, 71, 72, and 12:1-22 live |
+| pro | Wikimedia Commons, uploads by Anasskoko of his own recitation ("ruwaya of Hafs") | CC BY-SA 4.0 (all 26 files) | 26 short surahs: 1 and 90-114 |
+
+File list, sizes and SHA-256 sums: `train/eval/wholerec/pro-files.json`; fetched by a private Kaggle kernel (Commons refused this container), sizes checked
+against Commons. There are no word timings, so `train/eval/wholerec/score_tf.py` scores what was shown at any time:
+words tracked (share of recited words ever shown), wrong jumps (moves into an ayah neither recited nor next to one;
+a formula and a basmala are not counted) and first lock.
+
+clean-r3 with the app's settings (`QV_X_PAGE_PRIOR=0.9 QV_X_YOUNG=2`), phone set: page 96.9% words, 0.25 wrong jumps
+per min; cold 94.8%, 0.82 per min; counting Locked only, cold 93.9%, 0.28 per min. Run 4 (from scratch on the first
+audit's labels): page 93.1%, cold 91.1%: worse, so it is not used.
